@@ -32,7 +32,13 @@ class MainActivity : Activity() {
     private var tab = 0          // 0 Aufnahme, 1 Saison, 2 Tag
     private var dayTab = 0       // 0 Track, 1 Karte, 2 Analyse, 3 Profil
 
+    private var recTab = 0       // 0 Werte, 1 Laeufe, 2 Karte
     private var recRoot: View? = null
+    private var recBody: FrameLayout? = null
+    private val recTabs = ArrayList<TextView>()
+    private var runsBox: LinearLayout? = null
+    private var liveMap: TrackView? = null
+    private var lastRunCount = -1
     private var fab: TextView? = null
     private var pauseFab: TextView? = null
     private var statusLabel: TextView? = null
@@ -248,23 +254,45 @@ class MainActivity : Activity() {
         put(root, "lon", if (lon == null) "–––––" else String.format(loc, "%.4f", lon))
     }
 
-    // ---------- Aufnahme ----------
+    // ---------- Aufnahme: drei Reiter ----------
 
     private fun recScreen(): View {
-        val col = dashboard()
+        lastRunCount = -1
+        val outer = LinearLayout(this)
+        outer.orientation = LinearLayout.VERTICAL
 
-        val st = Ui.text(this, Recorder.statusText, 12.5f, C.MU)
-        st.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10))
-        statusLabel = st
-        col.addView(st)
+        val strip = LinearLayout(this)
+        strip.orientation = LinearLayout.HORIZONTAL
+        recTabs.clear()
+        for ((i, lab) in listOf("Werte", "Läufe", "Karte").withIndex()) {
+            val t = Ui.text(this, lab.uppercase(), 12f, if (i == recTab) C.AC else C.MU, true)
+            t.gravity = Gravity.CENTER
+            t.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9))
+            t.setOnClickListener {
+                recTab = i
+                lastRunCount = -1
+                for ((k, other) in recTabs.withIndex()) other.setTextColor(if (k == i) C.AC else C.MU)
+                recBody?.removeAllViews()
+                recBody?.addView(recTabContent(), FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                refreshLive()
+            }
+            recTabs.add(t)
+            strip.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        outer.addView(strip)
+        val sep = View(this)
+        sep.setBackgroundColor(C.LINE)
+        outer.addView(sep, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)))
 
-        val batt = Ui.button(this, "Akku-Optimierung prüfen", false)
-        batt.setOnClickListener { openBatterySettings() }
-        col.addView(batt)
-        col.addView(Ui.spacer(this, 76))
+        val body = FrameLayout(this)
+        recBody = body
+        body.addView(recTabContent(), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        outer.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val frame = FrameLayout(this)
-        frame.addView(scroll(col, 0), FrameLayout.LayoutParams(
+        frame.addView(outer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val pause = Ui.fab(this, "❚❚", C.CARD2)
@@ -291,23 +319,121 @@ class MainActivity : Activity() {
         return frame
     }
 
+    private fun recTabContent(): View {
+        val col = column()
+        when (recTab) {
+            0 -> {
+                col.addView(Ui.spacer(this, 10))
+                col.addView(dashboard())
+                val st = Ui.text(this, Recorder.statusText, 12.5f, C.MU)
+                st.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10))
+                statusLabel = st
+                col.addView(st)
+                val batt = Ui.button(this, "Akku-Optimierung prüfen", false)
+                batt.setOnClickListener { openBatterySettings() }
+                col.addView(batt)
+            }
+            1 -> {
+                col.addView(Ui.spacer(this, 10))
+                val head = Ui.text(this, "Jede Abfahrt ab 40 Tiefenmetern einzeln", 12.5f, C.MU)
+                head.setPadding(0, 0, 0, Ui.dp(this, 8))
+                col.addView(head)
+                val box = column()
+                runsBox = box
+                col.addView(box)
+            }
+            else -> {
+                col.addView(Ui.spacer(this, 10))
+                val map = TrackView(this)
+                map.aspect = 1.25f
+                map.pistes = prefs().getBoolean("pistes", true)
+                liveMap = map
+                col.addView(Ui.card(this, "Gefahrene Spur – Farbe = Geschwindigkeit", map))
+                val hint = Ui.text(this,
+                    "Die Spur wächst mit jeder Aufzeichnung mit. Die Karte darunter " +
+                        "braucht beim ersten Laden Empfang.", 12.5f, C.MU)
+                col.addView(hint)
+            }
+        }
+        col.addView(Ui.spacer(this, 92))
+        return scroll(col, 0)
+    }
+
+    private fun updateRunList() {
+        val box = runsBox ?: return
+        val st = Recorder.stats
+        val n = st?.runs?.size ?: 0
+        if (n == lastRunCount) return
+        lastRunCount = n
+        box.removeAllViews()
+        if (st == null || n == 0) {
+            box.addView(Ui.text(this,
+                "Noch keine Abfahrt erkannt. Sobald du 40 Höhenmeter am Stück " +
+                    "verloren hast, erscheint hier die erste.", 14f, C.MU))
+            return
+        }
+        for ((i, r) in st.runs.withIndex()) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.background = Ui.roundBg(this, C.CARD, 14, 1)
+            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+
+            val num = Ui.text(this, (i + 1).toString(), 20f, C.AC, true)
+            num.gravity = Gravity.CENTER
+            num.setPadding(0, 0, Ui.dp(this, 12), 0)
+            row.addView(num)
+
+            val mid = column()
+            mid.addView(Ui.text(this, Fmt.m(r.drop.toDouble()) + " Tiefenmeter", 15f, C.DN, true))
+            mid.addView(Ui.text(this,
+                Fmt.km(r.dist, 2) + " · " + Fmt.dur(r.ms) + " · ab " + r.top + " m", 12.5f, C.MU))
+            row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val right = column()
+            right.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            val v = Ui.text(this, Fmt.kmh(r.maxSp, 0), 16f, C.TX, true)
+            v.gravity = Gravity.END
+            val l = Ui.text(this, "Max", 11.5f, C.MU)
+            l.gravity = Gravity.END
+            right.addView(v)
+            right.addView(l)
+            row.addView(right)
+
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = Ui.dp(this, 8)
+            box.addView(row, lp)
+        }
+    }
+
     private fun refreshLive() {
         if (tab != 0 || recRoot == null) return
-        statusLabel?.text = Recorder.statusText
 
-        val last = Recorder.pts.lastOrNull()
-        fillDashboard(
-            recRoot, Recorder.stats, Recorder.elapsed(), last?.lat, last?.lon, true
-        )
-
-        val acc = Recorder.accuracy
-        gpsBars?.level = when {
-            acc < 0 -> 0
-            acc <= 8 -> 4
-            acc <= 15 -> 3
-            acc <= 25 -> 2
-            acc <= 40 -> 1
-            else -> 0
+        when (recTab) {
+            0 -> {
+                statusLabel?.text = Recorder.statusText
+                val last = Recorder.pts.lastOrNull()
+                fillDashboard(recRoot, Recorder.stats, Recorder.elapsed(), last?.lat, last?.lon, true)
+                val acc = Recorder.accuracy
+                gpsBars?.level = when {
+                    acc < 0 -> 0
+                    acc <= 8 -> 4
+                    acc <= 15 -> 3
+                    acc <= 25 -> 2
+                    acc <= 40 -> 1
+                    else -> 0
+                }
+            }
+            1 -> updateRunList()
+            else -> {
+                val st = Recorder.stats
+                if (st != null && Recorder.pts.size > 3) {
+                    liveMap?.setTrack(ArrayList(Recorder.pts), st)
+                }
+            }
         }
 
         fab?.text = if (Recorder.recording) "■" else "▶"
