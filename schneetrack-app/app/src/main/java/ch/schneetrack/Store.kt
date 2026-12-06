@@ -9,7 +9,11 @@ import java.io.File
 class Day(
     val id: String,
     var name: String,
-    val pts: List<Pt>
+    val pts: List<Pt>,
+    /** Freitext des Benutzers zum Tag. */
+    var note: String = "",
+    /** Schlagwoerter zu Schnee und Wetter, mit Komma getrennt. */
+    var tags: String = ""
 ) {
     val t: Long get() = if (pts.isEmpty()) 0L else pts[0].t
     val tEnd: Long get() = if (pts.isEmpty()) 0L else pts[pts.size - 1].t
@@ -75,12 +79,20 @@ object Store {
         val o = JSONObject()
         o.put("id", d.id)
         o.put("name", d.name)
+        o.put("note", d.note)
+        o.put("tags", d.tags)
         o.put("pts", ptsToJson(d.pts))
         return o
     }
 
     private fun fromJson(o: JSONObject): Day =
-        Day(o.getString("id"), o.optString("name", "Schneesporttag"), ptsFromJson(o.getJSONArray("pts")))
+        Day(
+            o.getString("id"),
+            o.optString("name", "Schneesporttag"),
+            ptsFromJson(o.getJSONArray("pts")),
+            o.optString("note", ""),
+            o.optString("tags", "")
+        )
 
     /** Punkte kompakt als [t, lat, lon, ele] - spart viel Platz. */
     private fun ptsToJson(pts: List<Pt>): JSONArray {

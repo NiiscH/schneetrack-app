@@ -25,6 +25,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private val REQ_GPX = 11
+    private val REQ_ZIP = 12
     private val OHNE_DATUM = "Ohne Datum"
     private val ALLE = "Gesamt"
     private var currentSeason: String? = null
@@ -137,7 +138,7 @@ class MainActivity : Activity() {
     private fun showTab(i: Int) {
         tab = i
         navRec.setTextColor(if (i == 0) C.AC else C.MU)
-        navSeason.setTextColor(if (i == 1 || i == 4) C.AC else C.MU)
+        navSeason.setTextColor(if (i == 1 || i == 4 || i == 5) C.AC else C.MU)
         navDay.setTextColor(if (i == 2) C.AC else C.MU)
         container.removeAllViews()
         val view = when (i) {
@@ -145,6 +146,7 @@ class MainActivity : Activity() {
             1 -> seasonScreen()
             3 -> settingsScreen()
             4 -> seasonDetailScreen()
+            5 -> recordsScreen()
             else -> dayScreen()
         }
         container.addView(view, FrameLayout.LayoutParams(
@@ -530,6 +532,7 @@ class MainActivity : Activity() {
 
         col.addView(Ui.spacer(this, 4))
         col.addView(overviewCard(ALLE, days))
+        col.addView(linkCard("Rekorde", "Bestwerte über alle Saisons") { showTab(5) })
         for (key in seasonKeys()) col.addView(overviewCard(key, seasonDays(key)))
         col.addView(Ui.spacer(this, 12))
         return scroll(col)
@@ -590,6 +593,107 @@ class MainActivity : Activity() {
         lp.bottomMargin = Ui.dp(this, 10)
         box.layoutParams = lp
         return box
+    }
+
+    /** Schmale Karte, die nur weiterfuehrt. */
+    private fun linkCard(title: String, sub: String, onTap: () -> Unit): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = Ui.roundBg(this, C.CARD, 16, 1)
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13))
+        row.isClickable = true
+        row.setOnClickListener { onTap() }
+        val mid = column()
+        mid.addView(Ui.text(this, title, 16f, C.TX, true))
+        mid.addView(Ui.text(this, sub, 12.5f, C.MU))
+        row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Ui.text(this, "›", 19f, C.AC, true))
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.bottomMargin = Ui.dp(this, 10)
+        row.layoutParams = lp
+        return row
+    }
+
+    /** Bestwerte ueber alle gespeicherten Tage. */
+    private fun recordsScreen(): View {
+        val col = column()
+
+        val back = LinearLayout(this)
+        back.orientation = LinearLayout.HORIZONTAL
+        back.gravity = Gravity.CENTER_VERTICAL
+        back.isClickable = true
+        back.setOnClickListener { showTab(1) }
+        back.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12))
+        val chev = Ui.text(this, "‹", 24f, C.AC, true)
+        chev.setPadding(0, 0, Ui.dp(this, 10), Ui.dp(this, 3))
+        back.addView(chev)
+        back.addView(Ui.text(this, "Rekorde", 19f, C.TX, true))
+        col.addView(back)
+
+        if (days.isEmpty()) {
+            col.addView(Ui.text(this, "Noch keine Tage aufgezeichnet.", 15f, C.MU))
+            return scroll(col)
+        }
+
+        var dSp: Day? = null; var vSp = 0.0
+        var dVert: Day? = null; var vVert = 0.0
+        var dDist: Day? = null; var vDist = 0.0
+        var dRuns: Day? = null; var vRuns = 0
+        var dTime: Day? = null; var vTime = 0L
+        var dSteep: Day? = null; var vSteep = 0.0
+        var dRun: Day? = null; var vRun = 0
+        var dHigh: Day? = null; var vHigh = -10000.0
+
+        for (d in days) {
+            val s = d.stats
+            if (s.maxSp > vSp) { vSp = s.maxSp; dSp = d }
+            if (s.desc > vVert) { vVert = s.desc; dVert = d }
+            if (s.dist > vDist) { vDist = s.dist; dDist = d }
+            if (s.runs.size > vRuns) { vRuns = s.runs.size; dRuns = d }
+            if (s.skiMs > vTime) { vTime = s.skiMs; dTime = d }
+            if (s.maxSlope > vSteep) { vSteep = s.maxSlope; dSteep = d }
+            for (r in s.runs) if (r.drop > vRun) { vRun = r.drop; dRun = d }
+            val top = s.eleMax
+            if (top != null && top > vHigh) { vHigh = top; dHigh = d }
+        }
+
+        col.addView(recordCard("Höchste Geschwindigkeit", Fmt.kmh(vSp), dSp, C.AC))
+        col.addView(recordCard("Meiste Tiefenmeter an einem Tag", Fmt.m(vVert), dVert, C.DN))
+        col.addView(recordCard("Grösste Abfahrt am Stück", Fmt.m(vRun.toDouble()), dRun, C.DN))
+        col.addView(recordCard("Weiteste Distanz an einem Tag", Fmt.km(vDist), dDist))
+        col.addView(recordCard("Meiste Abfahrten an einem Tag", vRuns.toString(), dRuns))
+        col.addView(recordCard("Längste Fahrzeit", Fmt.dur(vTime), dTime))
+        col.addView(recordCard("Steilste Passage", Fmt.grad(vSteep), dSteep))
+        col.addView(recordCard("Höchster Punkt", Fmt.m(if (vHigh < -9000) null else vHigh), dHigh))
+        col.addView(Ui.spacer(this, 14))
+        return scroll(col)
+    }
+
+    private fun recordCard(label: String, value: String, d: Day?, color: Int = C.TX): View {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = Ui.roundBg(this, C.CARD, 14, 1)
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+        if (d != null) {
+            row.isClickable = true
+            row.setOnClickListener { current = d; dayTab = 0; showTab(2) }
+        }
+        val mid = column()
+        mid.addView(Ui.text(this, label, 13.5f, C.MU))
+        mid.addView(Ui.text(this, value, 20f, color, true))
+        if (d != null) mid.addView(Ui.text(this, d.name + " · " + Fmt.datum(d.t), 12f, C.MU))
+        row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (d != null) row.addView(Ui.text(this, "›", 18f, C.AC, true))
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.bottomMargin = Ui.dp(this, 9)
+        row.layoutParams = lp
+        return row
     }
 
     /** Eigener Screen fuer eine Saison: Summen, Balken und alle Tage. */
@@ -691,24 +795,32 @@ class MainActivity : Activity() {
         val outer = column()
         val d = current ?: return scroll(outer)
 
-        val name = EditText(this)
-        name.setText(d.name)
-        name.setTextColor(C.TX)
-        name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 19f)
-        name.inputType = InputType.TYPE_CLASS_TEXT
-        name.setBackgroundColor(0x00000000)
-        name.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), 0)
-        name.setOnFocusChangeListener { _, focus ->
-            if (!focus) {
-                d.name = name.text.toString().take(40).ifBlank { "Schneesporttag" }
-                Store.save(this, d)
-            }
-        }
-        outer.addView(name)
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 10), 0)
+
+        val back = Ui.text(this, "‹", 24f, C.AC, true)
+        back.setPadding(0, 0, Ui.dp(this, 10), Ui.dp(this, 3))
+        back.isClickable = true
+        back.setOnClickListener { showTab(if (currentSeason != null) 4 else 1) }
+        top.addView(back)
+
+        val nameView = Ui.text(this, d.name, 19f, C.TX, true)
+        nameView.maxLines = 1
+        nameView.ellipsize = android.text.TextUtils.TruncateAt.END
+        top.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val pencil = Ui.text(this, "✎", 19f, C.AC, true)
+        pencil.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8))
+        pencil.isClickable = true
+        pencil.setOnClickListener { renameDialog(d) { nameView.text = d.name } }
+        top.addView(pencil)
+        outer.addView(top)
 
         val sub = Ui.text(this,
             Fmt.datum(d.t) + " · " + Fmt.uhr(d.t) + "–" + Fmt.uhr(d.tEnd), 12.5f, C.MU)
-        sub.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 8))
+        sub.setPadding(Ui.dp(this, 38), 0, Ui.dp(this, 14), Ui.dp(this, 8))
         outer.addView(sub)
 
         val strip = LinearLayout(this)
@@ -755,6 +867,32 @@ class MainActivity : Activity() {
                 col.addView(grid)
                 fillDashboard(grid, s, s.durMs, d.pts.firstOrNull()?.lat, d.pts.firstOrNull()?.lon, false)
                 gpsBars?.level = 4
+
+                val noteCol = column()
+                if (d.tags.isNotBlank()) {
+                    val tg = Ui.text(this, d.tags, 13f, C.AC, true)
+                    tg.setPadding(0, 0, 0, Ui.dp(this, 6))
+                    noteCol.addView(tg)
+                }
+                if (d.note.isNotBlank()) {
+                    val nt = Ui.text(this, d.note, 14f, C.TX)
+                    nt.setPadding(0, 0, 0, Ui.dp(this, 10))
+                    noteCol.addView(nt)
+                }
+                if (d.note.isBlank() && d.tags.isBlank()) {
+                    val nt = Ui.text(this,
+                        "Noch keine Notiz. Halte fest, wie der Schnee war und mit wem du " +
+                            "unterwegs warst – in ein paar Jahren liest du genau das.", 13.5f, C.MU)
+                    nt.setPadding(0, 0, 0, Ui.dp(this, 10))
+                    noteCol.addView(nt)
+                }
+                val nb = Ui.button(this,
+                    if (d.note.isBlank() && d.tags.isBlank()) "Notiz hinzufügen" else "Notiz bearbeiten",
+                    false)
+                nb.setOnClickListener { noteDialog(d) { showTab(2) } }
+                noteCol.addView(nb)
+                col.addView(Ui.card(this, "Notiz", noteCol))
+
                 col.addView(exportRow(d))
             }
             1 -> {
@@ -820,6 +958,18 @@ class MainActivity : Activity() {
                     }
                 }
                 col.addView(Ui.card(this, "Abfahrten", runs))
+
+                val zeit = column()
+                zeit.addView(Ui.grid(this, listOf(
+                    Ui.tileSmall(this, Fmt.dur(s.skiMs), "Fahrzeit", C.DN),
+                    Ui.tileSmall(this, Fmt.dur(s.liftMs), "Im Lift", C.UP),
+                    Ui.tileSmall(this, Fmt.dur(s.restMs), "Pause")
+                ), 3))
+                zeit.addView(Ui.text(this,
+                    s.lifts.toString() + (if (s.lifts == 1) " Aufstieg" else " Aufstiege") +
+                        " · " + s.runs.size + (if (s.runs.size == 1) " Abfahrt" else " Abfahrten") +
+                        " · " + Fmt.dur(s.durMs) + " insgesamt", 12.5f, C.MU))
+                col.addView(Ui.card(this, "Zeitaufteilung", zeit))
             }
             else -> {
                 val ele = ChartView(this, C.AC, false, "m ü. M.")
@@ -834,6 +984,85 @@ class MainActivity : Activity() {
             }
         }
         return col
+    }
+
+    /** Titel eines Tages aendern - nur ueber den Stift, nicht aus Versehen. */
+    private fun renameDialog(d: Day, after: () -> Unit) {
+        val input = EditText(this)
+        input.setText(d.name)
+        input.setTextColor(C.TX)
+        input.setHintTextColor(C.MU)
+        input.hint = "Name des Tages"
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        input.setSingleLine(true)
+        input.setSelection(input.text.length)
+
+        val wrap = FrameLayout(this)
+        wrap.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), 0)
+        wrap.addView(input)
+
+        AlertDialog.Builder(this)
+            .setTitle("Tag umbenennen")
+            .setView(wrap)
+            .setPositiveButton("Speichern") { _, _ ->
+                d.name = input.text.toString().trim().take(40).ifBlank { "Schneesporttag" }
+                Store.save(this, d)
+                after()
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    /** Notiz und Bedingungen eines Tages bearbeiten. */
+    private fun noteDialog(d: Day, after: () -> Unit) {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), Ui.dp(this, 4))
+
+        val input = EditText(this)
+        input.setText(d.note)
+        input.hint = "Wie war der Tag? Mit wem unterwegs?"
+        input.setTextColor(C.TX)
+        input.setHintTextColor(C.MU)
+        input.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        input.minLines = 3
+        input.gravity = Gravity.TOP
+        col.addView(input)
+
+        val alle = listOf("Pulver", "Neuschnee", "Hart", "Sulz", "Eis", "Sonne", "Nebel", "Sturm", "Kalt")
+        val gewaehlt = d.tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+        val lbl = Ui.text(this, "Bedingungen", 12f, C.MU, true)
+        lbl.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 8))
+        col.addView(lbl)
+
+        val cells = ArrayList<View>()
+        for (name in alle) {
+            val c = chip(name)
+            c.setPadding(Ui.dp(this, 6), Ui.dp(this, 7), Ui.dp(this, 6), Ui.dp(this, 7))
+            paintChip(c, gewaehlt.contains(name))
+            c.setOnClickListener {
+                if (gewaehlt.contains(name)) gewaehlt.remove(name) else gewaehlt.add(name)
+                paintChip(c, gewaehlt.contains(name))
+            }
+            cells.add(c)
+        }
+        col.addView(Ui.grid(this, cells, 3))
+
+        val wrap = ScrollView(this)
+        wrap.addView(col)
+
+        AlertDialog.Builder(this)
+            .setTitle("Notiz zum Tag")
+            .setView(wrap)
+            .setPositiveButton("Speichern") { _, _ ->
+                d.note = input.text.toString().trim().take(500)
+                d.tags = alle.filter { gewaehlt.contains(it) }.joinToString(", ")
+                Store.save(this, d)
+                after()
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
     }
 
     private fun exportRow(d: Day): View {
@@ -946,6 +1175,23 @@ class MainActivity : Activity() {
             "Mehrere Dateien auf einmal möglich. Funktioniert mit Exporten aus " +
                 "Ski Tracks, Strava, Garmin Connect und Komoot.", 12.5f, C.MU))
 
+        col.addView(sectionTitle("Sicherung"))
+        val ex = Ui.button(this, "Alle Tage sichern", true)
+        ex.setOnClickListener {
+            val p = Backup.export(this)
+            if (p != null) toast("Gesichert unter " + p)
+            else toast("Es gibt noch nichts zu sichern.")
+        }
+        col.addView(ex)
+        val im = Ui.button(this, "Sicherung einlesen", false)
+        im.setOnClickListener { pickZip() }
+        col.addView(im)
+        col.addView(Ui.text(this,
+            "Die Sicherung ist eine ZIP-Datei in den Downloads und enthält alle Tage " +
+                "mit Namen, Notizen und GPS-Punkten. Kopiere sie gelegentlich vom Handy " +
+                "weg – deinstallierst du die App, sind die Daten sonst verloren.",
+            12.5f, C.MU))
+
         col.addView(sectionTitle("Speicher"))
         val cache = cacheSize()
         val clr = Ui.button(this, "Karten-Zwischenspeicher leeren (" + cache + ")", false)
@@ -983,6 +1229,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun pickZip() {
+        try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            i.addCategory(Intent.CATEGORY_OPENABLE)
+            i.type = "*/*"
+            startActivityForResult(i, REQ_ZIP)
+        } catch (e: Exception) {
+            toast("Dateiauswahl konnte nicht geöffnet werden.")
+        }
+    }
+
     private fun displayName(uri: Uri): String {
         try {
             contentResolver.query(uri, null, null, null, null)?.use { cur ->
@@ -998,7 +1255,26 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req != REQ_GPX || res != RESULT_OK || data == null) return
+        if (res != RESULT_OK || data == null) return
+
+        if (req == REQ_ZIP) {
+            val uri = data.data
+            if (uri == null) {
+                toast("Keine Datei gewählt.")
+                return
+            }
+            try {
+                val n = contentResolver.openInputStream(uri)?.use { Backup.restore(this, it) } ?: 0
+                days = Store.load(this)
+                toast(if (n > 0) "$n Tage eingelesen." else "Keine Tage in dieser Datei gefunden.")
+                showTab(1)
+            } catch (e: Exception) {
+                toast("Sicherung konnte nicht gelesen werden.")
+            }
+            return
+        }
+
+        if (req != REQ_GPX) return
 
         val uris = ArrayList<Uri>()
         data.clipData?.let { cd -> for (i in 0 until cd.itemCount) uris.add(cd.getItemAt(i).uri) }
@@ -1020,7 +1296,10 @@ class MainActivity : Activity() {
                     continue
                 }
                 if (!imported.hadTimes) ohneZeit++
-                val d = Day(Store.newId(), name, imported.pts)
+                val gebiet = Resorts.nearest(imported.pts)
+                val label = if (gebiet != null && imported.hadTimes)
+                    gebiet + " · " + Fmt.tag(imported.pts[0].t) else name
+                val d = Day(Store.newId(), label, imported.pts)
                 Store.save(this, d)
                 last = d
                 ok++

@@ -163,7 +163,10 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val pts = ArrayList(Recorder.pts)
         stopEverything()
         if (pts.size >= 30) {
-            val day = Day(Store.newId(), "Schneesporttag " + Fmt.tag(pts[0].t), pts)
+            val gebiet = Resorts.nearest(pts)
+            val label = if (gebiet != null) gebiet + " · " + Fmt.tag(pts[0].t)
+            else "Schneesporttag " + Fmt.tag(pts[0].t)
+            val day = Day(Store.newId(), label, pts)
             Store.save(this, day)
             lastSavedId = day.id
         }

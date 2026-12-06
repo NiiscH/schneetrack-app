@@ -40,7 +40,15 @@ class Stats(
     /** Neigung am letzten Punkt in Grad. */
     val curSlope: Double = 0.0,
     /** Hoehe am letzten verwertbaren Punkt. */
-    val eleNow: Double? = null
+    val eleNow: Double? = null,
+    /** Anzahl erkannter Aufstiege, also im Wesentlichen Liftfahrten. */
+    val lifts: Int = 0,
+    /** Zeit in Abfahrten. */
+    val skiMs: Long = 0L,
+    /** Zeit in Aufstiegen. */
+    val liftMs: Long = 0L,
+    /** Rest: Anstehen, Pause, Mittagessen. */
+    val restMs: Long = 0L
 )
 
 object Analyzer {
@@ -120,24 +128,32 @@ object Analyzer {
             if (eleMax == null || v > eleMax!!) eleMax = v
         }
 
-        // Auf- und Abstieg mit Hysterese, dazu die Abfahrten
+        // Auf- und Abstieg mit Hysterese; dabei werden Abfahrten und
+        // Aufstiege als eigene Abschnitte mitgefuehrt.
         var asc = 0.0
         var desc = 0.0
         val runs = ArrayList<Run>()
+        var lifts = 0
+        var liftMs = 0L
         var ref = Double.NaN
         var trend = 0
-        var segStart = -1
-        var segDrop = 0.0
-        var segTop = 0.0
-        var segEnd = -1
 
-        fun closeSeg() {
-            if (segStart >= 0 && segDrop >= MIN_RUN_DROP) {
-                val e = if (segEnd >= 0) segEnd else n - 1
+        var dStart = -1
+        var dDrop = 0.0
+        var dTop = 0.0
+        var dEnd = -1
+
+        var uStart = -1
+        var uGain = 0.0
+        var uEnd = -1
+
+        fun closeDown() {
+            if (dStart >= 0 && dDrop >= MIN_RUN_DROP) {
+                val e = if (dEnd >= 0) minOf(dEnd, n - 1) else n - 1
                 var d = 0.0
                 var mx = 0.0
-                var i = segStart + 1
-                while (i <= minOf(e, n - 1)) {
+                var i = dStart + 1
+                while (i <= e) {
                     d += dist(pts[i - 1], pts[i])
                     val v = sp[i]
                     if (!v.isNaN() && v > mx) mx = v
@@ -145,17 +161,28 @@ object Analyzer {
                 }
                 runs.add(
                     Run(
-                        drop = Math.round(segDrop).toInt(),
+                        drop = Math.round(dDrop).toInt(),
                         dist = d,
                         maxSp = mx,
-                        ms = pts[minOf(e, n - 1)].t - pts[segStart].t,
-                        top = Math.round(segTop).toInt()
+                        ms = pts[e].t - pts[dStart].t,
+                        top = Math.round(dTop).toInt()
                     )
                 )
             }
-            segStart = -1
-            segDrop = 0.0
-            segEnd = -1
+            dStart = -1
+            dDrop = 0.0
+            dEnd = -1
+        }
+
+        fun closeUp() {
+            if (uStart >= 0 && uGain >= MIN_RUN_DROP) {
+                val e = if (uEnd >= 0) minOf(uEnd, n - 1) else n - 1
+                lifts++
+                liftMs += pts[e].t - pts[uStart].t
+            }
+            uStart = -1
+            uGain = 0.0
+            uEnd = -1
         }
 
         for (i in 0 until n) {
@@ -169,28 +196,33 @@ object Analyzer {
                 1 -> {
                     if (e > ref) {
                         asc += e - ref
+                        uGain += e - ref
+                        uEnd = i
                         ref = e
                     } else if (ref - e > HYST) {
-                        closeSeg()
+                        closeUp()
                         trend = -1
                         desc += ref - e
-                        segStart = i
-                        segDrop = ref - e
-                        segTop = ref
-                        segEnd = i
+                        dStart = i
+                        dDrop = ref - e
+                        dTop = ref
+                        dEnd = i
                         ref = e
                     }
                 }
                 -1 -> {
                     if (e < ref) {
                         desc += ref - e
-                        segDrop += ref - e
-                        segEnd = i
+                        dDrop += ref - e
+                        dEnd = i
                         ref = e
                     } else if (e - ref > HYST) {
-                        closeSeg()
+                        closeDown()
                         trend = 1
                         asc += e - ref
+                        uStart = i
+                        uGain = e - ref
+                        uEnd = i
                         ref = e
                     }
                 }
@@ -198,20 +230,28 @@ object Analyzer {
                     if (e - ref > HYST) {
                         trend = 1
                         asc += e - ref
+                        uStart = i
+                        uGain = e - ref
+                        uEnd = i
                         ref = e
                     } else if (ref - e > HYST) {
                         trend = -1
                         desc += ref - e
-                        segStart = i
-                        segDrop = ref - e
-                        segTop = ref
-                        segEnd = i
+                        dStart = i
+                        dDrop = ref - e
+                        dTop = ref
+                        dEnd = i
                         ref = e
                     }
                 }
             }
         }
-        closeSeg()
+        closeDown()
+        closeUp()
+
+        var skiMs = 0L
+        for (r in runs) skiMs += r.ms
+        val restMs = maxOf(0L, durMs - skiMs - liftMs)
 
         // Neigung: Hoehenverlust gegen Horizontaldistanz ueber ein Fenster
         var maxSlope = 0.0
@@ -243,7 +283,8 @@ object Analyzer {
         for (r in runs) skiDist += r.dist
 
         return Stats(n, distTot, asc, desc, maxSp, avgSp, durMs, movMs,
-            eleMin, eleMax, runs, ele, sp, skiDist, maxSlope, curSlope, eleNow)
+            eleMin, eleMax, runs, ele, sp, skiDist, maxSlope, curSlope, eleNow,
+            lifts, skiMs, liftMs, restMs)
     }
 
     /** Barometrische Hoehe aus Luftdruck und Referenzdruck auf Meereshoehe. */
