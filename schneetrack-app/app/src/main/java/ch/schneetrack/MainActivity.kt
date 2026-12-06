@@ -30,6 +30,8 @@ class MainActivity : Activity() {
     private val ALLE = "Gesamt"
     private var currentSeason: String? = null
     private var themeNow = C.BLAU
+    /** Von wo aus ein Tag geoeffnet wurde, damit Zurueck dorthin fuehrt. */
+    private var dayFrom = 1
 
     private lateinit var container: FrameLayout
     private lateinit var navRec: TextView
@@ -81,6 +83,7 @@ class MainActivity : Activity() {
             current = days.firstOrNull { it.id == id }
             if (current != null) {
                 dayTab = 0
+                dayFrom = 1
                 showTab(2)
             }
         }
@@ -90,6 +93,27 @@ class MainActivity : Activity() {
     override fun onPause() {
         Recorder.onChange = null
         super.onPause()
+    }
+
+    /**
+     * Die Zurueck-Taste geht eine Ebene hoch statt die App zu schliessen:
+     * Tag zur Saison, Saison zur Uebersicht, Uebersicht zur Aufnahme. Erst
+     * auf dem Aufnahmebildschirm verlaesst sie die App - die Aufzeichnung
+     * laeuft dann im Hintergrund weiter.
+     */
+    override fun onBackPressed() {
+        when (tab) {
+            2 -> showTab(dayFrom)
+            4 -> showTab(1)
+            5 -> showTab(1)
+            6 -> showTab(3)
+            1, 3 -> showTab(0)
+            else -> {
+                if (Recorder.recording) toast("Aufnahme läuft im Hintergrund weiter.")
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
+        }
     }
 
     // ---------- Rahmen ----------
@@ -689,7 +713,12 @@ class MainActivity : Activity() {
         row.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
         if (d != null) {
             row.isClickable = true
-            row.setOnClickListener { current = d; dayTab = 0; showTab(2) }
+            row.setOnClickListener {
+                current = d
+                dayTab = 0
+                dayFrom = 5
+                showTab(2)
+            }
         }
         val mid = column()
         mid.addView(Ui.text(this, label, 13.5f, C.MU))
@@ -769,7 +798,12 @@ class MainActivity : Activity() {
         row.background = Ui.roundBg(this, C.CARD, 14, 1)
         row.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12))
         row.isClickable = true
-        row.setOnClickListener { current = d; dayTab = 0; showTab(2) }
+        row.setOnClickListener {
+            current = d
+            dayTab = 0
+            dayFrom = if (tab == 4) 4 else 1
+            showTab(2)
+        }
 
         val left = column()
         left.addView(Ui.text(this, d.name, 15.5f, C.TX, true))
@@ -812,7 +846,7 @@ class MainActivity : Activity() {
         val back = Ui.text(this, "‹", 24f, C.AC, true)
         back.setPadding(0, 0, Ui.dp(this, 10), Ui.dp(this, 3))
         back.isClickable = true
-        back.setOnClickListener { showTab(if (currentSeason != null) 4 else 1) }
+        back.setOnClickListener { showTab(dayFrom) }
         top.addView(back)
 
         val nameView = Ui.text(this, d.name, 19f, C.TX, true)
@@ -1490,6 +1524,7 @@ class MainActivity : Activity() {
         if (ok > 0 && last != null) {
             current = last
             dayTab = 0
+            dayFrom = 1
             showTab(2)
         } else {
             showTab(1)
@@ -1562,6 +1597,7 @@ class MainActivity : Activity() {
                 days = Store.load(this)
                 current = dd
                 dayTab = 0
+                dayFrom = 1
                 showTab(2)
             }
             .setNegativeButton("Verwerfen") { _, _ -> Store.clearLive(this) }
