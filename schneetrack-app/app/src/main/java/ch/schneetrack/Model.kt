@@ -32,7 +32,15 @@ class Stats(
     val eleMax: Double?,
     val runs: List<Run>,
     val ele: DoubleArray,
-    val sp: DoubleArray
+    val sp: DoubleArray,
+    /** Distanz, die innerhalb erkannter Abfahrten zurueckgelegt wurde. */
+    val skiDist: Double = 0.0,
+    /** Steilste anhaltende Neigung des Tages in Grad. */
+    val maxSlope: Double = 0.0,
+    /** Neigung am letzten Punkt in Grad. */
+    val curSlope: Double = 0.0,
+    /** Hoehe am letzten verwertbaren Punkt. */
+    val eleNow: Double? = null
 )
 
 object Analyzer {
@@ -205,8 +213,37 @@ object Analyzer {
         }
         closeSeg()
 
+        // Neigung: Hoehenverlust gegen Horizontaldistanz ueber ein Fenster
+        var maxSlope = 0.0
+        var curSlope = 0.0
+        val win = 10
+        for (i in win until n) {
+            val a = ele[i - win]
+            val b = ele[i]
+            if (a.isNaN() || b.isNaN()) continue
+            val drop = a - b
+            if (drop <= 0) continue
+            var horiz = 0.0
+            for (k in (i - win + 1)..i) horiz += dist(pts[k - 1], pts[k])
+            if (horiz < 25) continue
+            val deg = Math.toDegrees(Math.atan(drop / horiz))
+            if (deg > maxSlope && deg < 70) maxSlope = deg
+            if (i == n - 1) curSlope = deg
+        }
+
+        var eleNow: Double? = null
+        for (i in n - 1 downTo 0) {
+            if (!ele[i].isNaN()) {
+                eleNow = ele[i]
+                break
+            }
+        }
+
+        var skiDist = 0.0
+        for (r in runs) skiDist += r.dist
+
         return Stats(n, distTot, asc, desc, maxSp, avgSp, durMs, movMs,
-            eleMin, eleMax, runs, ele, sp)
+            eleMin, eleMax, runs, ele, sp, skiDist, maxSlope, curSlope, eleNow)
     }
 
     /** Barometrische Hoehe aus Luftdruck und Referenzdruck auf Meereshoehe. */
@@ -246,6 +283,8 @@ object Fmt {
     fun km(m: Double, dec: Int = 1): String = num(m / 1000.0, dec) + " km"
 
     fun m(v: Double?): String = if (v == null || v.isNaN()) "–" else num(v, 0) + " m"
+
+    fun grad(v: Double): String = if (v <= 0.0) "0°" else num(v, 0) + "°"
 
     fun datum(t: Long): String =
         java.text.SimpleDateFormat("EEE, dd.MM.yyyy", java.util.Locale.GERMAN).format(java.util.Date(t))

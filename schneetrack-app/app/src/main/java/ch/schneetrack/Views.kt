@@ -1,19 +1,24 @@
 package ch.schneetrack
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.sin
 
 object C {
     const val BG = 0xFF070C13.toInt()
@@ -137,15 +142,286 @@ object Ui {
         v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, h))
         return v
     }
+
+    /**
+     * Grosse Kachel des Armaturenbretts: Kopfzeile, hervorgehobener Wert mit
+     * Einheit, darunter bis zu zwei Zusatzzeilen. Die Werte bekommen ein Tag,
+     * damit sie spaeter einzeln aktualisiert werden koennen.
+     */
+    fun bigTile(
+        c: Context, arrow: String, label: String, unit: String, valueTag: String,
+        sub1: Pair<String, String>? = null, sub2: Pair<String, String>? = null,
+        valueColor: Int = C.TX
+    ): LinearLayout {
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.background = roundBg(c, C.CARD, 14, 1)
+        box.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 9))
+
+        val head = text(c, (if (arrow.isEmpty()) "" else "$arrow ") + label.uppercase(), 11f, C.MU, true)
+        head.letterSpacing = 0.03f
+        box.addView(head)
+
+        val vrow = LinearLayout(c)
+        vrow.orientation = LinearLayout.HORIZONTAL
+        vrow.gravity = Gravity.BOTTOM
+        val v = text(c, "0", 26f, valueColor, true)
+        v.tag = valueTag
+        v.gravity = Gravity.CENTER
+        v.background = roundBg(c, C.CARD2, 10)
+        v.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 4))
+        val vlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        vlp.topMargin = dp(c, 5)
+        vrow.addView(v, vlp)
+        val u = text(c, unit, 12f, C.MU, true)
+        u.setPadding(dp(c, 5), 0, 0, dp(c, 5))
+        vrow.addView(u)
+        box.addView(vrow)
+
+        for (sub in listOf(sub1, sub2)) {
+            if (sub == null) continue
+            val r = LinearLayout(c)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.setPadding(0, dp(c, 4), 0, 0)
+            r.addView(
+                text(c, sub.first, 11.5f, C.MU),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            val rv = text(c, "0", 11.5f, C.TX, true)
+            rv.tag = sub.second
+            r.addView(rv)
+            box.addView(r)
+        }
+        return box
+    }
+
+    /** Kleine Kachel: Beschriftung oben, Wert gross darunter, alles zentriert. */
+    fun smallTile(c: Context, label: String, valueTag: String, color: Int = C.TX): LinearLayout {
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.background = roundBg(c, C.CARD, 14, 1)
+        box.setPadding(dp(c, 5), dp(c, 8), dp(c, 5), dp(c, 9))
+        val l = text(c, label.uppercase(), 10.5f, C.MU, true)
+        l.gravity = Gravity.CENTER
+        box.addView(l)
+        val v = text(c, "0", 22f, color, true)
+        v.tag = valueTag
+        v.gravity = Gravity.CENTER
+        box.addView(v)
+        return box
+    }
+
+    /** Schmale Kachel fuer Koordinaten und Signalstaerke. */
+    fun miniTile(c: Context, label: String, content: View): LinearLayout {
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.background = roundBg(c, C.CARD2, 12, 1)
+        box.setPadding(dp(c, 5), dp(c, 6), dp(c, 5), dp(c, 6))
+        val l = text(c, label.uppercase(), 10f, C.MU, true)
+        l.gravity = Gravity.CENTER
+        box.addView(l)
+        box.addView(content)
+        return box
+    }
+
+    /** Ordnet Kacheln in Zeilen zu je `columns` Spalten an. */
+    fun grid(c: Context, cells: List<View>, columns: Int): LinearLayout {
+        val col = LinearLayout(c)
+        col.orientation = LinearLayout.VERTICAL
+        var i = 0
+        while (i < cells.size) {
+            val row = LinearLayout(c)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (k in 0 until columns) {
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                if (k > 0) lp.marginStart = dp(c, 7)
+                row.addView(if (i + k < cells.size) cells[i + k] else View(c), lp)
+            }
+            val rlp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            rlp.bottomMargin = dp(c, 7)
+            col.addView(row, rlp)
+            i += columns
+        }
+        return col
+    }
+
+    /** Runder, einfarbiger Hintergrund. */
+    fun circle(c: Context, color: Int): android.graphics.drawable.GradientDrawable {
+        val g = android.graphics.drawable.GradientDrawable()
+        g.shape = android.graphics.drawable.GradientDrawable.OVAL
+        g.setColor(color)
+        return g
+    }
+
+    /** Runder Knopf, wie er unten rechts schwebt. */
+    fun fab(c: Context, glyph: String, bg: Int): TextView {
+        val b = text(c, glyph, 24f, 0xFF05121C.toInt(), true)
+        b.gravity = Gravity.CENTER
+        b.background = circle(c, bg)
+        b.elevation = dp(c, 6).toFloat()
+        b.isClickable = true
+        return b
+    }
 }
 
-/** Zeichnet den Track von oben, eingefaerbt nach Geschwindigkeit. */
+/** Vier Balken, die die GPS-Signalstaerke zeigen. */
+class GpsBarsView(c: Context) : View(c) {
+
+    var level = 0
+        set(v) {
+            field = v
+            invalidate()
+        }
+
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onMeasure(w: Int, h: Int) {
+        setMeasuredDimension(Ui.dp(context, 48), Ui.dp(context, 20))
+    }
+
+    override fun onDraw(cv: Canvas) {
+        val bw = width / 7f
+        val gap = bw * 1.7f
+        for (i in 0 until 4) {
+            val hh = height * (0.3f + i * 0.22f)
+            p.color = if (i < level) C.AC else C.LINE
+            cv.drawRoundRect(
+                RectF(i * gap, height - hh, i * gap + bw, height.toFloat()),
+                2f, 2f, p
+            )
+        }
+    }
+}
+
+/**
+ * Holt Kartenkacheln und legt sie in einen Zwischenspeicher: erst im
+ * Arbeitsspeicher, dann auf der Platte. Ohne Netz bleibt es beim dunklen
+ * Hintergrund. Die Pisten-Ebene von OpenSnowMap ist durchsichtig und wird
+ * ueber die Basiskarte gelegt; ihre Adresse hat sich mehrfach geaendert,
+ * darum werden die bekannten der Reihe nach probiert.
+ */
+object Tiles {
+
+    const val SIZE = 256
+    private const val AGENT = "SchneeTrack/1.0 (persoenlicher Schneesport-Tracker)"
+
+    private val BASE = arrayOf("https://tile.openstreetmap.org/%d/%d/%d.png")
+    private val PISTES = arrayOf(
+        "https://tiles.opensnowmap.org/pistes/%d/%d/%d.png",
+        "https://www.opensnowmap.org/tiles-pistes/%d/%d/%d.png",
+        "https://www.opensnowmap.org/pistes/%d/%d/%d.png"
+    )
+
+    /** Welche Pisten-Adresse geantwortet hat; -1 heisst noch unbekannt. */
+    @Volatile
+    private var pisteUrl = -1
+
+    /** Steht auf true, sobald keine der Pisten-Adressen erreichbar war. */
+    @Volatile
+    var pistesUnavailable = false
+        private set
+
+    private val mem = LruCache<String, Bitmap>(120)
+    private val pending = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+
+    private fun key(piste: Boolean, z: Int, x: Int, y: Int) =
+        (if (piste) "p" else "b") + "_${z}_${x}_$y"
+
+    /** Gibt die Kachel zurueck, sonst null und laedt sie im Hintergrund nach. */
+    fun get(c: Context, z: Int, x: Int, y: Int, piste: Boolean, done: () -> Unit): Bitmap? {
+        val k = key(piste, z, x, y)
+        mem.get(k)?.let { return it }
+        if (piste && pistesUnavailable) return null
+        if (!pending.add(k)) return null
+        val dir = java.io.File(c.cacheDir, "tiles")
+        pool.execute {
+            try {
+                if (!dir.exists()) dir.mkdirs()
+                val f = java.io.File(dir, "$k.png")
+                var bytes: ByteArray? = if (f.exists()) f.readBytes() else null
+
+                if (bytes == null) {
+                    val templates = if (piste) PISTES else BASE
+                    val order: IntArray =
+                        if (piste && pisteUrl >= 0) intArrayOf(pisteUrl)
+                        else IntArray(templates.size) { it }
+                    for (idx in order) {
+                        try {
+                            val u = String.format(templates[idx], z, x, y)
+                            val con = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                            con.setRequestProperty("User-Agent", AGENT)
+                            con.connectTimeout = 8000
+                            con.readTimeout = 12000
+                            val got = con.inputStream.use { ins -> ins.readBytes() }
+                            con.disconnect()
+                            if (got.size > 100) {
+                                bytes = got
+                                if (piste) pisteUrl = idx
+                                break
+                            }
+                        } catch (e: Exception) {
+                            // naechste Adresse versuchen
+                        }
+                    }
+                    if (bytes == null && piste && pisteUrl < 0) pistesUnavailable = true
+                    bytes?.let { b -> try { f.writeBytes(b) } catch (e: Exception) { } }
+                }
+
+                val bm = bytes?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size) }
+                if (bm != null) {
+                    mem.put(k, bm)
+                    done()
+                }
+            } catch (e: Exception) {
+                // kein Netz: stiller Rueckfall auf den dunklen Hintergrund
+            } finally {
+                pending.remove(k)
+            }
+        }
+        return null
+    }
+
+    fun lonToX(lon: Double, z: Int): Double = (lon + 180.0) / 360.0 * (1 shl z) * SIZE
+    fun latToY(lat: Double, z: Int): Double {
+        val s = sin(Math.toRadians(lat)).coerceIn(-0.9999, 0.9999)
+        return (0.5 - ln((1 + s) / (1 - s)) / (4 * Math.PI)) * (1 shl z) * SIZE
+    }
+}
+
+/**
+ * Zeichnet den Track von oben auf eine Karte, eingefaerbt nach
+ * Geschwindigkeit. Die Basiskarte wird abgedunkelt, damit Pisten und Spur
+ * lesbar bleiben.
+ */
 class TrackView(c: Context) : View(c) {
 
     private var pts: List<Pt> = emptyList()
     private var sp: DoubleArray = DoubleArray(0)
     private var maxSp = 1.0
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bmPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** Verhaeltnis Hoehe zu Breite. */
+    var aspect = 0.72f
+        set(v) {
+            field = v
+            requestLayout()
+        }
+
+    /** Kartenkacheln laden. Fuer kleine Vorschauen abschaltbar. */
+    var withMap = true
+
+    /** Pistenebene von OpenSnowMap darueberlegen. */
+    var pistes = true
+        set(v) {
+            field = v
+            invalidate()
+        }
 
     fun setTrack(points: List<Pt>, stats: Stats) {
         pts = points
@@ -156,17 +432,17 @@ class TrackView(c: Context) : View(c) {
 
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
-        setMeasuredDimension(width, (width * 0.72f).toInt())
+        setMeasuredDimension(width, (width * aspect).toInt())
     }
 
     override fun onDraw(cv: Canvas) {
+        val radius = Ui.dp(context, 10).toFloat()
         p.style = Paint.Style.FILL
         p.color = 0xFF0C141E.toInt()
-        cv.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()),
-            Ui.dp(context, 10).toFloat(), Ui.dp(context, 10).toFloat(), p)
-        if (pts.size < 3) return
+        cv.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, p)
+        if (pts.size < 3 || width == 0) return
 
-        val pad = Ui.dp(context, 12).toFloat()
+        val pad = Ui.dp(context, 10).toFloat()
         var laMin = Double.MAX_VALUE; var laMax = -Double.MAX_VALUE
         var loMin = Double.MAX_VALUE; var loMax = -Double.MAX_VALUE
         for (q in pts) {
@@ -175,21 +451,76 @@ class TrackView(c: Context) : View(c) {
             if (q.lon < loMin) loMin = q.lon
             if (q.lon > loMax) loMax = q.lon
         }
-        val la0 = (laMin + laMax) / 2
-        val kx = cos(la0 * Math.PI / 180.0)
-        val w = maxOf(1e-6, (loMax - loMin) * kx)
-        val h = maxOf(1e-6, laMax - laMin)
-        val s = minOf((width - 2 * pad) / w, (height - 2 * pad) / h)
-        val ox = (width - w * s) / 2
-        val oy = (height - h * s) / 2
 
-        fun x(q: Pt) = (ox + (q.lon - loMin) * kx * s).toFloat()
-        fun y(q: Pt) = (oy + (laMax - q.lat) * s).toFloat()
+        // groesste Zoomstufe waehlen, bei der die Spur noch ganz hineinpasst
+        val availW = width - 2 * pad
+        val availH = height - 2 * pad
+        var z = 5
+        for (cand in 17 downTo 5) {
+            val bw = Tiles.lonToX(loMax, cand) - Tiles.lonToX(loMin, cand)
+            val bh = Tiles.latToY(laMin, cand) - Tiles.latToY(laMax, cand)
+            if (bw <= availW && bh <= availH) { z = cand; break }
+        }
 
+        val wx0 = Tiles.lonToX(loMin, z)
+        val wx1 = Tiles.lonToX(loMax, z)
+        val wy0 = Tiles.latToY(laMax, z)
+        val wy1 = Tiles.latToY(laMin, z)
+        val originX = wx0 - (width - (wx1 - wx0)) / 2.0
+        val originY = wy0 - (height - (wy1 - wy0)) / 2.0
+
+        fun sx(lon: Double) = (Tiles.lonToX(lon, z) - originX).toFloat()
+        fun sy(lat: Double) = (Tiles.latToY(lat, z) - originY).toFloat()
+
+        val maxTile = (1 shl z) - 1
+        val tx0 = floor(originX / Tiles.SIZE).toInt()
+        val ty0 = floor(originY / Tiles.SIZE).toInt()
+        val tx1 = floor((originX + width) / Tiles.SIZE).toInt()
+        val ty1 = floor((originY + height) / Tiles.SIZE).toInt()
+
+        fun drawLayer(piste: Boolean): Boolean {
+            var any = false
+            var count = 0
+            for (ty in ty0..ty1) {
+                for (tx in tx0..tx1) {
+                    if (tx < 0 || ty < 0 || tx > maxTile || ty > maxTile || count > 40) continue
+                    count++
+                    val bm = Tiles.get(context, z, tx, ty, piste) { post { invalidate() } } ?: continue
+                    val left = (tx * Tiles.SIZE - originX).toFloat()
+                    val top = (ty * Tiles.SIZE - originY).toFloat()
+                    cv.drawBitmap(
+                        bm, Rect(0, 0, bm.width, bm.height),
+                        RectF(left, top, left + Tiles.SIZE, top + Tiles.SIZE), bmPaint
+                    )
+                    any = true
+                }
+            }
+            return any
+        }
+
+        var drewMap = false
+        var drewPistes = false
+        if (withMap) {
+            cv.save()
+            val clip = Path()
+            clip.addRoundRect(
+                RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, Path.Direction.CW
+            )
+            cv.clipPath(clip)
+            drewMap = drawLayer(false)
+            if (drewMap) {
+                p.style = Paint.Style.FILL
+                p.color = 0x8C070C13.toInt()
+                cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+            }
+            if (pistes) drewPistes = drawLayer(true)
+            cv.restore()
+        }
+
+        // Spur
         p.style = Paint.Style.STROKE
         p.strokeWidth = Ui.dp(context, 3).toFloat()
         p.strokeCap = Paint.Cap.ROUND
-
         val step = maxOf(1, pts.size / 500)
         var i = step
         while (i < pts.size) {
@@ -203,36 +534,50 @@ class TrackView(c: Context) : View(c) {
                 k++
             }
             p.color = C.speed(if (cnt > 0) sum / cnt / maxSp else 0.0)
-            cv.drawLine(x(pts[j]), y(pts[j]), x(pts[i]), y(pts[i]), p)
+            cv.drawLine(sx(pts[j].lon), sy(pts[j].lat), sx(pts[i].lon), sy(pts[i].lat), p)
             i += step
         }
 
         p.style = Paint.Style.FILL
         p.color = Color.WHITE
-        cv.drawCircle(x(pts[0]), y(pts[0]), Ui.dp(context, 4).toFloat(), p)
+        cv.drawCircle(sx(pts[0].lon), sy(pts[0].lat), Ui.dp(context, 4).toFloat(), p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = Ui.dp(context, 2).toFloat()
-        cv.drawCircle(x(pts[pts.size - 1]), y(pts[pts.size - 1]), Ui.dp(context, 4).toFloat(), p)
+        cv.drawCircle(sx(pts[pts.size - 1].lon), sy(pts[pts.size - 1].lat), Ui.dp(context, 4).toFloat(), p)
 
         // Massstab
+        val la0 = (laMin + laMax) / 2
         val meters = Analyzer.dist(Pt(la0, loMin, null, 0L), Pt(la0, loMax, null, 0L))
-        val mpp = meters / maxOf(1.0, w * s)
+        val mpp = meters / maxOf(1.0, wx1 - wx0)
         var bar = 0
         for (cand in intArrayOf(100, 200, 500, 1000, 2000, 5000)) {
             if (cand / mpp < width * 0.42) bar = cand
         }
+        p.textSize = Ui.dp(context, 10).toFloat()
         if (bar > 0) {
             val bpx = (bar / mpp).toFloat()
-            p.color = C.MU
+            p.color = C.TX
+            p.style = Paint.Style.STROKE
             p.strokeWidth = Ui.dp(context, 2).toFloat()
             val yy = height - Ui.dp(context, 14).toFloat()
             cv.drawLine(pad, yy, pad + bpx, yy, p)
             p.style = Paint.Style.FILL
-            p.textSize = Ui.dp(context, 10).toFloat()
             cv.drawText(
                 if (bar >= 1000) "${bar / 1000} km" else "$bar m",
-                pad, yy - Ui.dp(context, 5), p
+                pad, yy - Ui.dp(context, 4), p
             )
+        }
+
+        if (drewMap) {
+            p.style = Paint.Style.FILL
+            p.color = C.MU
+            p.textSize = Ui.dp(context, 9).toFloat()
+            p.textAlign = Paint.Align.RIGHT
+            cv.drawText(
+                if (drewPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap",
+                width - pad, (height - Ui.dp(context, 6)).toFloat(), p
+            )
+            p.textAlign = Paint.Align.LEFT
         }
     }
 }
