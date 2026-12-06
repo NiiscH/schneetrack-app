@@ -11,6 +11,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.util.LruCache
 import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -25,6 +28,7 @@ object C {
     const val BLAU = 0
     const val GRUEN = 1
     const val ROT = 2
+    const val HELL = 3
 
     var BG = 0xFF070C13.toInt()
     var CARD = 0xFF121B26.toInt()
@@ -37,7 +41,12 @@ object C {
     var UP = 0xFF34D399.toInt()
 
     /** Setzt die Farbpalette. Danach muss die Activity neu aufgebaut werden. */
+    /** True, wenn die aktuelle Palette hell ist. */
+    var light = false
+        private set
+
     fun theme(which: Int) {
+        light = which == HELL
         when (which) {
             GRUEN -> {
                 BG = 0xFF050F0A.toInt(); CARD = 0xFF0E1C15.toInt(); CARD2 = 0xFF14261C.toInt()
@@ -48,6 +57,12 @@ object C {
                 BG = 0xFF120709.toInt(); CARD = 0xFF241216.toInt(); CARD2 = 0xFF2E171C.toInt()
                 LINE = 0xFF4A2730.toInt(); TX = 0xFFF7E9EC.toInt(); MU = 0xFFB88E99.toInt()
                 AC = 0xFFFB923C.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFF34D399.toInt()
+            }
+            HELL -> {
+                // Fuer Sonne und Schneeblendung: heller Grund, kraeftige Farben
+                BG = 0xFFF1F4F8.toInt(); CARD = 0xFFFFFFFF.toInt(); CARD2 = 0xFFE4EAF2.toInt()
+                LINE = 0xFFB9C6D6.toInt(); TX = 0xFF0A1420.toInt(); MU = 0xFF4C5E73.toInt()
+                AC = 0xFF0366A6.toInt(); DN = 0xFFB4123C.toInt(); UP = 0xFF11703A.toInt()
             }
             else -> {
                 BG = 0xFF070C13.toInt(); CARD = 0xFF121B26.toInt(); CARD2 = 0xFF18222F.toInt()
@@ -440,8 +455,8 @@ object Tiles {
 
 /**
  * Zeichnet den Track von oben auf eine Karte, eingefaerbt nach
- * Geschwindigkeit. Die Basiskarte wird abgedunkelt, damit Pisten und Spur
- * lesbar bleiben.
+ * Geschwindigkeit. Mit zwei Fingern laesst sich zoomen, mit einem schieben,
+ * Doppeltippen setzt zurueck.
  */
 class TrackView(c: Context) : View(c) {
 
@@ -451,22 +466,58 @@ class TrackView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bmPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    /** Verhaeltnis Hoehe zu Breite. */
     var aspect = 0.72f
         set(v) {
             field = v
             requestLayout()
         }
 
-    /** Kartenkacheln laden. Fuer kleine Vorschauen abschaltbar. */
     var withMap = true
 
-    /** Pistenebene von OpenSnowMap darueberlegen. */
     var pistes = true
         set(v) {
             field = v
             invalidate()
         }
+
+    /** Zoomen und Schieben nur dort erlauben, wo es nicht beim Blaettern stoert. */
+    var interactive = false
+
+    /** Punkt, der hervorgehoben wird; -1 fuer keinen. */
+    var marker = -1
+        set(v) {
+            field = v
+            invalidate()
+        }
+
+    private var userScale = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private val scaleDet = ScaleGestureDetector(c,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                userScale = (userScale * d.scaleFactor).coerceIn(1f, 16f)
+                if (userScale <= 1.01f) {
+                    panX = 0f
+                    panY = 0f
+                }
+                invalidate()
+                return true
+            }
+        })
+
+    private val tapDet = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            userScale = 1f
+            panX = 0f
+            panY = 0f
+            invalidate()
+            return true
+        }
+    })
 
     fun setTrack(points: List<Pt>, stats: Stats) {
         pts = points
@@ -478,6 +529,34 @@ class TrackView(c: Context) : View(c) {
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
         setMeasuredDimension(width, (width * aspect).toInt())
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!interactive) return false
+        scaleDet.onTouchEvent(e)
+        tapDet.onTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                lastX = e.x
+                lastY = e.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!scaleDet.isInProgress && e.pointerCount == 1 && userScale > 1.01f) {
+                    panX += e.x - lastX
+                    panY += e.y - lastY
+                    val limit = width * userScale
+                    panX = panX.coerceIn(-limit, limit)
+                    panY = panY.coerceIn(-limit, limit)
+                    invalidate()
+                }
+                lastX = e.x
+                lastY = e.y
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
     }
 
     override fun onDraw(cv: Canvas) {
@@ -497,45 +576,50 @@ class TrackView(c: Context) : View(c) {
             if (q.lon > loMax) loMax = q.lon
         }
 
-        // groesste Zoomstufe waehlen, bei der die Spur noch ganz hineinpasst
+        // Zoomstufe, bei der die Spur gerade hineinpasst
         val availW = width - 2 * pad
         val availH = height - 2 * pad
-        var z = 5
+        var z0 = 5
         for (cand in 17 downTo 5) {
             val bw = Tiles.lonToX(loMax, cand) - Tiles.lonToX(loMin, cand)
             val bh = Tiles.latToY(laMin, cand) - Tiles.latToY(laMax, cand)
-            if (bw <= availW && bh <= availH) { z = cand; break }
+            if (bw <= availW && bh <= availH) { z0 = cand; break }
         }
 
-        val wx0 = Tiles.lonToX(loMin, z)
-        val wx1 = Tiles.lonToX(loMax, z)
-        val wy0 = Tiles.latToY(laMax, z)
-        val wy1 = Tiles.latToY(laMin, z)
-        val originX = wx0 - (width - (wx1 - wx0)) / 2.0
-        val originY = wy0 - (height - (wy1 - wy0)) / 2.0
+        // Benutzerzoom auf ganze Kachelstufen aufteilen, damit die Karte scharf bleibt
+        var zAdd = 0
+        while (zAdd < 4 && z0 + zAdd < 18 && userScale >= (1 shl (zAdd + 1)).toFloat()) zAdd++
+        val z = z0 + zAdd
+        val k = (userScale / (1 shl zAdd)).toDouble()
 
-        fun sx(lon: Double) = (Tiles.lonToX(lon, z) - originX).toFloat()
-        fun sy(lat: Double) = (Tiles.latToY(lat, z) - originY).toFloat()
+        val cx = (Tiles.lonToX(loMin, z) + Tiles.lonToX(loMax, z)) / 2
+        val cy = (Tiles.latToY(laMax, z) + Tiles.latToY(laMin, z)) / 2
+        val originX = cx - (width / 2.0 + panX) / k
+        val originY = cy - (height / 2.0 + panY) / k
 
+        fun sx(lon: Double) = ((Tiles.lonToX(lon, z) - originX) * k).toFloat()
+        fun sy(lat: Double) = ((Tiles.latToY(lat, z) - originY) * k).toFloat()
+
+        val tileSpan = Tiles.SIZE * k
         val maxTile = (1 shl z) - 1
         val tx0 = floor(originX / Tiles.SIZE).toInt()
         val ty0 = floor(originY / Tiles.SIZE).toInt()
-        val tx1 = floor((originX + width) / Tiles.SIZE).toInt()
-        val ty1 = floor((originY + height) / Tiles.SIZE).toInt()
+        val tx1 = floor((originX + width / k) / Tiles.SIZE).toInt()
+        val ty1 = floor((originY + height / k) / Tiles.SIZE).toInt()
 
         fun drawLayer(piste: Boolean): Boolean {
             var any = false
             var count = 0
             for (ty in ty0..ty1) {
                 for (tx in tx0..tx1) {
-                    if (tx < 0 || ty < 0 || tx > maxTile || ty > maxTile || count > 40) continue
+                    if (tx < 0 || ty < 0 || tx > maxTile || ty > maxTile || count > 48) continue
                     count++
                     val bm = Tiles.get(context, z, tx, ty, piste) { post { invalidate() } } ?: continue
-                    val left = (tx * Tiles.SIZE - originX).toFloat()
-                    val top = (ty * Tiles.SIZE - originY).toFloat()
+                    val left = ((tx * Tiles.SIZE - originX) * k).toFloat()
+                    val top = ((ty * Tiles.SIZE - originY) * k).toFloat()
                     cv.drawBitmap(
                         bm, Rect(0, 0, bm.width, bm.height),
-                        RectF(left, top, left + Tiles.SIZE, top + Tiles.SIZE), bmPaint
+                        RectF(left, top, left + tileSpan.toFloat(), top + tileSpan.toFloat()), bmPaint
                     )
                     any = true
                 }
@@ -555,47 +639,67 @@ class TrackView(c: Context) : View(c) {
             drewMap = drawLayer(false)
             if (drewMap) {
                 p.style = Paint.Style.FILL
-                p.color = (C.BG and 0x00FFFFFF) or 0x8C000000.toInt()
+                p.color = (C.BG and 0x00FFFFFF) or (if (C.light) 0x66000000 else 0x8C000000).toInt()
                 cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
             }
             if (pistes) drewPistes = drawLayer(true)
             cv.restore()
         }
 
-        // Spur
+        cv.save()
+        val clip2 = Path()
+        clip2.addRoundRect(
+            RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, Path.Direction.CW
+        )
+        cv.clipPath(clip2)
+
         p.style = Paint.Style.STROKE
         p.strokeWidth = Ui.dp(context, 3).toFloat()
         p.strokeCap = Paint.Cap.ROUND
-        val step = maxOf(1, pts.size / 500)
+        val step = maxOf(1, pts.size / 600)
         var i = step
         while (i < pts.size) {
             val j = maxOf(0, i - step)
             var sum = 0.0
             var cnt = 0
-            var k = j
-            while (k <= i) {
-                val v = if (k < sp.size) sp[k] else Double.NaN
+            var m = j
+            while (m <= i) {
+                val v = if (m < sp.size) sp[m] else Double.NaN
                 if (!v.isNaN()) { sum += v; cnt++ }
-                k++
+                m++
             }
             p.color = C.speed(if (cnt > 0) sum / cnt / maxSp else 0.0)
             cv.drawLine(sx(pts[j].lon), sy(pts[j].lat), sx(pts[i].lon), sy(pts[i].lat), p)
             i += step
         }
 
+        val ink = if (C.light) Color.BLACK else Color.WHITE
         p.style = Paint.Style.FILL
-        p.color = Color.WHITE
+        p.color = ink
         cv.drawCircle(sx(pts[0].lon), sy(pts[0].lat), Ui.dp(context, 4).toFloat(), p)
         p.style = Paint.Style.STROKE
         p.strokeWidth = Ui.dp(context, 2).toFloat()
         cv.drawCircle(sx(pts[pts.size - 1].lon), sy(pts[pts.size - 1].lat), Ui.dp(context, 4).toFloat(), p)
 
+        if (marker in pts.indices) {
+            val q = pts[marker]
+            p.style = Paint.Style.FILL
+            p.color = C.AC
+            cv.drawCircle(sx(q.lon), sy(q.lat), Ui.dp(context, 6).toFloat(), p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = Ui.dp(context, 2).toFloat()
+            p.color = ink
+            cv.drawCircle(sx(q.lon), sy(q.lat), Ui.dp(context, 6).toFloat(), p)
+        }
+        cv.restore()
+
         // Massstab
         val la0 = (laMin + laMax) / 2
         val meters = Analyzer.dist(Pt(la0, loMin, null, 0L), Pt(la0, loMax, null, 0L))
-        val mpp = meters / maxOf(1.0, wx1 - wx0)
+        val bboxPx = Tiles.lonToX(loMax, z) - Tiles.lonToX(loMin, z)
+        val mpp = meters / maxOf(1.0, bboxPx * k)
         var bar = 0
-        for (cand in intArrayOf(100, 200, 500, 1000, 2000, 5000)) {
+        for (cand in intArrayOf(50, 100, 200, 500, 1000, 2000, 5000)) {
             if (cand / mpp < width * 0.42) bar = cand
         }
         p.textSize = Ui.dp(context, 10).toFloat()
@@ -613,25 +717,36 @@ class TrackView(c: Context) : View(c) {
             )
         }
 
-        if (drewMap) {
-            p.style = Paint.Style.FILL
-            p.color = C.MU
-            p.textSize = Ui.dp(context, 9).toFloat()
-            p.textAlign = Paint.Align.RIGHT
-            cv.drawText(
-                if (drewPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap",
-                width - pad, (height - Ui.dp(context, 6)).toFloat(), p
-            )
-            p.textAlign = Paint.Align.LEFT
+        p.style = Paint.Style.FILL
+        p.color = C.MU
+        p.textSize = Ui.dp(context, 9).toFloat()
+        p.textAlign = Paint.Align.RIGHT
+        val credit = if (!drewMap) "" else if (drewPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap"
+        val note = if (interactive && userScale > 1.01f) "Doppeltippen = zurücksetzen" else credit
+        if (note.isNotEmpty()) {
+            cv.drawText(note, width - pad, (height - Ui.dp(context, 6)).toFloat(), p)
         }
+        p.textAlign = Paint.Align.LEFT
     }
 }
 
-/** Flaechendiagramm fuer Hoehe oder Geschwindigkeit. */
+/** Flaechendiagramm fuer Hoehe oder Geschwindigkeit, auf Wunsch antippbar. */
 class ChartView(c: Context, private val color: Int, private val fromZero: Boolean, private val unit: String) : View(c) {
 
     private var vals: DoubleArray = DoubleArray(0)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private var left = 0f
+    private var span = 1f
+
+    /** Wird gesetzt, wenn das Diagramm auf Beruehrung reagieren soll. */
+    var onPick: ((Int) -> Unit)? = null
+
+    var pick = -1
+        set(v) {
+            field = v
+            invalidate()
+        }
 
     fun setValues(v: DoubleArray) {
         vals = v
@@ -641,6 +756,22 @@ class ChartView(c: Context, private val color: Int, private val fromZero: Boolea
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
         setMeasuredDimension(width, Ui.dp(context, 130))
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val cb = onPick ?: return false
+        if (vals.size < 2) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val rel = ((e.x - left) / span).coerceIn(0f, 1f)
+                pick = Math.round(rel * (vals.size - 1))
+                cb(pick)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
     }
 
     override fun onDraw(cv: Canvas) {
@@ -656,7 +787,8 @@ class ChartView(c: Context, private val color: Int, private val fromZero: Boolea
         if (fromZero) lo = 0.0
         if (hi - lo < 1) hi = lo + 1
 
-        val left = Ui.dp(context, 36).toFloat()
+        left = Ui.dp(context, 36).toFloat()
+        span = width - left
         val bottom = height - Ui.dp(context, 14).toFloat()
         val top = Ui.dp(context, 6).toFloat()
 
@@ -674,19 +806,19 @@ class ChartView(c: Context, private val color: Int, private val fromZero: Boolea
 
         val path = Path()
         var started = false
-        var lastX = left
+        var lastPx = left
         for (i in vals.indices) {
             val v = vals[i]
             if (v.isNaN()) continue
-            val xx = left + i.toFloat() / (vals.size - 1) * (width - left)
+            val xx = left + i.toFloat() / (vals.size - 1) * span
             val yy = (top + (1 - (v - lo) / (hi - lo)) * (bottom - top)).toFloat()
             if (!started) { path.moveTo(xx, yy); started = true } else path.lineTo(xx, yy)
-            lastX = xx
+            lastPx = xx
         }
         if (!started) return
 
         val fill = Path(path)
-        fill.lineTo(lastX, bottom)
+        fill.lineTo(lastPx, bottom)
         fill.lineTo(left, bottom)
         fill.close()
         p.style = Paint.Style.FILL
@@ -697,6 +829,19 @@ class ChartView(c: Context, private val color: Int, private val fromZero: Boolea
         p.strokeWidth = Ui.dp(context, 2).toFloat()
         p.color = color
         cv.drawPath(path, p)
+
+        if (pick in vals.indices) {
+            val xx = left + pick.toFloat() / (vals.size - 1) * span
+            p.color = C.AC
+            p.strokeWidth = Ui.dp(context, 1).toFloat()
+            cv.drawLine(xx, top, xx, bottom, p)
+            val v = vals[pick]
+            if (!v.isNaN()) {
+                val yy = (top + (1 - (v - lo) / (hi - lo)) * (bottom - top)).toFloat()
+                p.style = Paint.Style.FILL
+                cv.drawCircle(xx, yy, Ui.dp(context, 4).toFloat(), p)
+            }
+        }
 
         p.style = Paint.Style.FILL
         p.color = C.MU

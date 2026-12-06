@@ -52,6 +52,12 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private var sinceBattery = 0
     private var ecoActive = false
 
+    // Automatische Pause bei Stillstand
+    private var autoPaused = false
+    private var stillSince = 0L
+    private var stillAnchor: Pt? = null
+    private var pauseAnchor: Pt? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -61,6 +67,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 return START_NOT_STICKY
             }
             ACTION_PAUSE -> {
+                autoPaused = false
                 Recorder.paused = true
                 Recorder.statusText = "Pausiert"
                 Recorder.notifyUi()
@@ -68,6 +75,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
                 return START_STICKY
             }
             ACTION_RESUME -> {
+                autoPaused = false
+                stillSince = 0L
+                stillAnchor = null
                 Recorder.paused = false
                 Recorder.statusText = "Aufnahme läuft"
                 Recorder.notifyUi()
@@ -90,6 +100,9 @@ class TrackService : Service(), LocationListener, SensorEventListener {
 
         Recorder.reset()
         ecoActive = false
+        autoPaused = false
+        stillSince = 0L
+        stillAnchor = null
         Recorder.recording = true
         Recorder.startedAt = System.currentTimeMillis()
         Recorder.statusText = "Suche GPS-Signal …"
@@ -195,7 +208,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     // ---------- GPS ----------
 
     override fun onLocationChanged(loc: Location) {
-        if (!Recorder.recording || Recorder.paused) return
+        if (!Recorder.recording) return
+        if (Recorder.paused && !autoPaused) return
 
         val acc = loc.accuracy.toDouble()
         Recorder.accuracy = acc
@@ -206,6 +220,24 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         }
 
         val t = if (loc.time > 0) loc.time else System.currentTimeMillis()
+        val here = Pt(loc.latitude, loc.longitude, null, t)
+
+        // Automatisch pausiert: erst bei echter Bewegung weitermachen
+        if (autoPaused) {
+            val anchor = pauseAnchor
+            if (anchor == null || Analyzer.dist(anchor, here) > 25.0) {
+                autoPaused = false
+                Recorder.paused = false
+                stillSince = 0L
+                stillAnchor = null
+                Recorder.statusText = "Weiter aufgenommen"
+                Recorder.notifyUi()
+                updateNote()
+            } else {
+                return
+            }
+        }
+
         val last = Recorder.pts.lastOrNull()
         if (last != null && t - last.t < 900L) return
 
@@ -233,6 +265,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
 
         if (Recorder.pts.size % 10 == 0) Recorder.stats = Analyzer.analyze(Recorder.pts)
 
+        checkStill(here, t)
+
         sinceBattery++
         if (sinceBattery >= 20) {
             sinceBattery = 0
@@ -247,6 +281,31 @@ class TrackService : Service(), LocationListener, SensorEventListener {
 
         Recorder.notifyUi()
         if (System.currentTimeMillis() - lastNote > (if (ecoActive) 20000 else 5000)) updateNote()
+    }
+
+    /**
+     * Haelt die Aufnahme an, wenn sich zehn Minuten lang nichts bewegt hat.
+     * Das spart Strom und macht die Fahrzeit ehrlicher.
+     */
+    private fun checkStill(here: Pt, now: Long) {
+        if (!getSharedPreferences("schneetrack", Context.MODE_PRIVATE)
+                .getBoolean("autoPause", true)
+        ) return
+
+        val anchor = stillAnchor
+        if (anchor == null || Analyzer.dist(anchor, here) > 20.0) {
+            stillAnchor = here
+            stillSince = now
+            return
+        }
+        if (stillSince > 0L && now - stillSince > 10 * 60 * 1000L) {
+            autoPaused = true
+            Recorder.paused = true
+            pauseAnchor = here
+            Recorder.statusText = "Automatisch pausiert – keine Bewegung"
+            Recorder.notifyUi()
+            updateNote()
+        }
     }
 
     private fun quickSpeed(): Double {
@@ -319,7 +378,11 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(if (Recorder.paused) "SchneeTrack pausiert" else "SchneeTrack nimmt auf")
+            .setContentTitle(
+                if (autoPaused) "SchneeTrack pausiert automatisch"
+                else if (Recorder.paused) "SchneeTrack pausiert"
+                else "SchneeTrack nimmt auf"
+            )
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

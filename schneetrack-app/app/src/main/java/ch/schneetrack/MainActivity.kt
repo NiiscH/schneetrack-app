@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private val OHNE_DATUM = "Ohne Datum"
     private val ALLE = "Gesamt"
     private var currentSeason: String? = null
+    private var themeNow = C.BLAU
 
     private lateinit var container: FrameLayout
     private lateinit var navRec: TextView
@@ -55,9 +56,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        C.theme(prefs().getInt("theme", C.BLAU))
+        themeNow = effectiveTheme()
+        C.theme(themeNow)
         window.statusBarColor = C.BG
         window.navigationBarColor = C.BG
+        if (C.light && Build.VERSION.SDK_INT >= 26) {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        Store.purgeOldTrash(this)
         buildFrame()
         days = Store.load(this)
         showTab(0)
@@ -147,6 +154,7 @@ class MainActivity : Activity() {
             3 -> settingsScreen()
             4 -> seasonDetailScreen()
             5 -> recordsScreen()
+            6 -> trashScreen()
             else -> dayScreen()
         }
         container.addView(view, FrameLayout.LayoutParams(
@@ -367,6 +375,7 @@ class MainActivity : Activity() {
                 col.addView(Ui.spacer(this, 10))
                 val map = TrackView(this)
                 map.aspect = 1.25f
+                map.interactive = true
                 map.pistes = prefs().getBoolean("pistes", true)
                 liveMap = map
                 col.addView(Ui.card(this, "Gefahrene Spur – Farbe = Geschwindigkeit", map))
@@ -481,7 +490,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmStop() {
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Aufnahme beenden?")
             .setMessage("Der Tag wird gespeichert.")
             .setPositiveButton("Beenden") { _, _ ->
@@ -899,6 +908,7 @@ class MainActivity : Activity() {
                 var usePistes = prefs().getBoolean("pistes", true)
                 val map = TrackView(this)
                 map.aspect = 1.15f
+                map.interactive = true
                 map.pistes = usePistes
                 map.setTrack(d.pts, s)
 
@@ -935,7 +945,28 @@ class MainActivity : Activity() {
                 ))
                 col.addView(row)
 
-                col.addView(Ui.card(this, "Farbe = Geschwindigkeit", map))
+                col.addView(Ui.card(this,
+                    "Farbe = Geschwindigkeit · zwei Finger zum Zoomen", map))
+
+                val info = Ui.text(this,
+                    "Tippe ins Höhenprofil, um die Stelle auf der Karte zu sehen.", 12.5f, C.MU)
+                info.setPadding(0, Ui.dp(this, 6), 0, 0)
+                val prof = ChartView(this, C.AC, false, "m ü. M.")
+                prof.setValues(s.ele)
+                prof.onPick = { i ->
+                    map.marker = i
+                    val q = d.pts.getOrNull(i)
+                    if (q != null) {
+                        val hoehe = if (i < s.ele.size && !s.ele[i].isNaN()) s.ele[i] else null
+                        val tempo = if (i < s.sp.size && !s.sp[i].isNaN()) s.sp[i] else 0.0
+                        info.text = Fmt.uhr(q.t) + " · " + Fmt.m(hoehe) + " · " + Fmt.kmh(tempo)
+                    }
+                }
+                val profBox = column()
+                profBox.addView(prof)
+                profBox.addView(info)
+                col.addView(Ui.card(this, "Höhenprofil", profBox))
+
                 col.addView(Ui.tileRow(this,
                     Ui.tile(this, Fmt.km(d.stats.dist), "Distanz"),
                     Ui.tile(this, Fmt.dur(s.durMs), "Dauer")))
@@ -1001,7 +1032,7 @@ class MainActivity : Activity() {
         wrap.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), 0)
         wrap.addView(input)
 
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Tag umbenennen")
             .setView(wrap)
             .setPositiveButton("Speichern") { _, _ ->
@@ -1052,7 +1083,7 @@ class MainActivity : Activity() {
         val wrap = ScrollView(this)
         wrap.addView(col)
 
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Notiz zum Tag")
             .setView(wrap)
             .setPositiveButton("Speichern") { _, _ ->
@@ -1076,7 +1107,7 @@ class MainActivity : Activity() {
 
         val del = Ui.button(this, "Diesen Tag löschen", false, C.DN)
         del.setOnClickListener {
-            AlertDialog.Builder(this)
+            dialogBuilder()
                 .setTitle("Tag löschen?")
                 .setMessage(d.name + " wird endgültig gelöscht.")
                 .setPositiveButton("Löschen") { _, _ ->
@@ -1093,6 +1124,19 @@ class MainActivity : Activity() {
     }
 
     private fun prefs() = getSharedPreferences("schneetrack", MODE_PRIVATE)
+
+    /** Gewaehlte Palette, bei Tagesautomatik tagsueber die helle. */
+    private fun effectiveTheme(): Int {
+        val base = prefs().getInt("theme", C.BLAU)
+        if (!prefs().getBoolean("autoLight", false)) return base
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return if (h in 8..16) C.HELL else base
+    }
+
+    /** Dialoge passen sich der Palette an, sonst wird Text unlesbar. */
+    private fun dialogBuilder(): AlertDialog.Builder =
+        if (C.light) AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        else AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
 
     // ---------- Einstellungen ----------
 
@@ -1122,12 +1166,26 @@ class MainActivity : Activity() {
 
         col.addView(sectionTitle("Darstellung"))
         val theme = sp.getInt("theme", C.BLAU)
-        col.addView(chipRow(listOf("Dunkelblau", "Dunkelgrün", "Dunkelrot"), theme) { pick ->
+        col.addView(chipRow(listOf("Dunkelblau", "Dunkelgrün", "Dunkelrot", "Hell"), theme) { pick ->
             if (pick != theme) {
                 sp.edit().putInt("theme", pick).apply()
                 recreate()
             }
         })
+
+        val auto = Switch(this)
+        auto.text = "Tagsüber automatisch hell (8–17 Uhr)"
+        auto.setTextColor(C.TX)
+        auto.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2))
+        auto.isChecked = sp.getBoolean("autoLight", false)
+        auto.setOnCheckedChangeListener { _, on ->
+            sp.edit().putBoolean("autoLight", on).apply()
+            recreate()
+        }
+        col.addView(auto)
+        col.addView(Ui.text(this,
+            "Der helle Modus ist für Sonne und Schneeblendung gedacht; die dunklen " +
+                "Paletten schonen abends die Augen und den Akku.", 12.5f, C.MU))
 
         col.addView(sectionTitle("Energiesparen"))
         val limitRow = LinearLayout(this)
@@ -1157,6 +1215,18 @@ class MainActivity : Activity() {
         })
         limitRow.visibility = if (sw.isChecked) View.VISIBLE else View.GONE
         col.addView(limitRow)
+
+        val pause = Switch(this)
+        pause.text = "Bei Stillstand automatisch pausieren"
+        pause.setTextColor(C.TX)
+        pause.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 2))
+        pause.isChecked = sp.getBoolean("autoPause", true)
+        pause.setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("autoPause", on).apply() }
+        col.addView(pause)
+        col.addView(Ui.text(this,
+            "Bewegt sich zehn Minuten lang nichts, hält die Aufnahme an und läuft bei " +
+                "Bewegung von selbst weiter. Mittagspausen zählen dann nicht zur Fahrzeit.",
+            12.5f, C.MU))
 
         val ecoInfo = Ui.text(this,
             "Im Sparmodus fragt die App die Position nur noch alle fünf Sekunden " +
@@ -1193,6 +1263,10 @@ class MainActivity : Activity() {
             12.5f, C.MU))
 
         col.addView(sectionTitle("Speicher"))
+        val trashCount = Store.trash(this).size
+        col.addView(linkCard("Papierkorb",
+            if (trashCount == 0) "Leer" else "$trashCount gelöschte Tage, 30 Tage aufbewahrt"
+        ) { showTab(6) })
         val cache = cacheSize()
         val clr = Ui.button(this, "Karten-Zwischenspeicher leeren (" + cache + ")", false)
         clr.setOnClickListener {
@@ -1205,6 +1279,98 @@ class MainActivity : Activity() {
         col.addView(Ui.text(this,
             days.size.toString() + " gespeicherte Schneesporttage", 12.5f, C.MU))
         col.addView(Ui.spacer(this, 20))
+        return scroll(col)
+    }
+
+    private fun trashScreen(): View {
+        val col = column()
+
+        val back = LinearLayout(this)
+        back.orientation = LinearLayout.HORIZONTAL
+        back.gravity = Gravity.CENTER_VERTICAL
+        back.isClickable = true
+        back.setOnClickListener { showTab(3) }
+        back.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12))
+        val chev = Ui.text(this, "‹", 24f, C.AC, true)
+        chev.setPadding(0, 0, Ui.dp(this, 10), Ui.dp(this, 3))
+        back.addView(chev)
+        back.addView(Ui.text(this, "Papierkorb", 19f, C.TX, true))
+        col.addView(back)
+
+        val list = Store.trash(this)
+        if (list.isEmpty()) {
+            col.addView(Ui.text(this,
+                "Der Papierkorb ist leer. Gelöschte Tage landen hier und werden nach " +
+                    "30 Tagen endgültig entfernt.", 14f, C.MU))
+            return scroll(col)
+        }
+
+        col.addView(Ui.text(this,
+            "Gelöschte Tage werden 30 Tage aufbewahrt.", 12.5f, C.MU))
+        col.addView(Ui.spacer(this, 10))
+
+        for ((d, when_) in list) {
+            val box = column()
+            box.background = Ui.roundBg(this, C.CARD, 14, 1)
+            box.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+            box.addView(Ui.text(this, d.name, 15.5f, C.TX, true))
+            box.addView(Ui.text(this,
+                Fmt.datum(d.t) + " · " + Fmt.m(d.stats.desc) + " abwärts", 12.5f, C.MU))
+            box.addView(Ui.text(this, "Gelöscht am " + Fmt.datum(when_), 12f, C.MU))
+
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.setPadding(0, Ui.dp(this, 8), 0, 0)
+            val back2 = Ui.button(this, "Wiederherstellen", false)
+            back2.setOnClickListener {
+                if (Store.untrash(this, d.id)) {
+                    days = Store.load(this)
+                    toast(d.name + " ist wieder da.")
+                } else toast("Hat nicht geklappt.")
+                showTab(6)
+            }
+            val away = Ui.button(this, "Endgültig", false, C.DN)
+            away.setOnClickListener {
+                dialogBuilder()
+                    .setTitle("Endgültig löschen?")
+                    .setMessage(d.name + " kann danach nicht mehr geholt werden.")
+                    .setPositiveButton("Löschen") { _, _ ->
+                        Store.purgeFromTrash(this, d.id)
+                        showTab(6)
+                    }
+                    .setNegativeButton("Abbrechen", null)
+                    .show()
+            }
+            val lpA = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lpA.marginEnd = Ui.dp(this, 5)
+            val lpB = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lpB.marginStart = Ui.dp(this, 5)
+            row.addView(back2, lpA)
+            row.addView(away, lpB)
+            box.addView(row)
+
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.bottomMargin = Ui.dp(this, 9)
+            box.layoutParams = lp
+            col.addView(box)
+        }
+
+        val empty = Ui.button(this, "Papierkorb leeren", false, C.DN)
+        empty.setOnClickListener {
+            dialogBuilder()
+                .setTitle("Papierkorb leeren?")
+                .setMessage("Alle " + list.size + " Einträge werden endgültig gelöscht.")
+                .setPositiveButton("Leeren") { _, _ ->
+                    Store.emptyTrash(this)
+                    showTab(6)
+                }
+                .setNegativeButton("Abbrechen", null)
+                .show()
+        }
+        col.addView(empty)
+        col.addView(Ui.spacer(this, 14))
         return scroll(col)
     }
 
@@ -1317,7 +1483,7 @@ class MainActivity : Activity() {
         if (fehler.isEmpty()) {
             toast(msg.toString())
         } else {
-            AlertDialog.Builder(this).setTitle("Import").setMessage(msg.toString())
+            dialogBuilder().setTitle("Import").setMessage(msg.toString())
                 .setPositiveButton("Verstanden", null).show()
         }
 
@@ -1386,7 +1552,7 @@ class MainActivity : Activity() {
         if (Recorder.recording) return
         val live = Store.loadLive(this)
         if (live.size < 30) return
-        AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Unterbrochene Aufnahme")
             .setMessage("Es liegen ${live.size} GPS-Punkte vom ${Fmt.datum(live[0].t)} bereit. Als Tag speichern?")
             .setPositiveButton("Speichern") { _, _ ->

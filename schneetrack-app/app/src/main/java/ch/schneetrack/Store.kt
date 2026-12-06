@@ -49,8 +49,77 @@ object Store {
         File(dir(c), day.id + ".json").writeText(toJson(day).toString())
     }
 
+    // ---------- Papierkorb ----------
+
+    private fun trashDir(c: Context): File {
+        val d = File(c.filesDir, "trash")
+        if (!d.exists()) d.mkdirs()
+        return d
+    }
+
+    /** Verschiebt einen Tag in den Papierkorb statt ihn zu loeschen. */
     fun delete(c: Context, id: String) {
-        File(dir(c), "$id.json").delete()
+        val f = File(dir(c), "$id.json")
+        if (!f.exists()) return
+        try {
+            val target = File(trashDir(c), id + "__" + System.currentTimeMillis() + ".json")
+            f.copyTo(target, overwrite = true)
+            f.delete()
+        } catch (e: Exception) {
+            f.delete()
+        }
+    }
+
+    /** Eintraege im Papierkorb, neueste zuerst: Tag plus Loeschzeitpunkt. */
+    fun trash(c: Context): List<Pair<Day, Long>> {
+        val out = ArrayList<Pair<Day, Long>>()
+        val files = trashDir(c).listFiles() ?: return out
+        for (f in files) {
+            if (!f.name.endsWith(".json")) continue
+            val when_ = f.name.substringAfterLast("__").removeSuffix(".json").toLongOrNull()
+                ?: f.lastModified()
+            try {
+                out.add(Pair(fromJson(JSONObject(f.readText())), when_))
+            } catch (e: Exception) {
+            }
+        }
+        out.sortByDescending { it.second }
+        return out
+    }
+
+    /** Holt einen Tag aus dem Papierkorb zurueck. */
+    fun untrash(c: Context, id: String): Boolean {
+        val files = trashDir(c).listFiles() ?: return false
+        for (f in files) {
+            if (f.name.startsWith(id + "__")) {
+                try {
+                    f.copyTo(File(dir(c), "$id.json"), overwrite = true)
+                    f.delete()
+                    return true
+                } catch (e: Exception) {
+                    return false
+                }
+            }
+        }
+        return false
+    }
+
+    fun purgeFromTrash(c: Context, id: String) {
+        trashDir(c).listFiles()?.forEach { if (it.name.startsWith(id + "__")) it.delete() }
+    }
+
+    fun emptyTrash(c: Context) {
+        trashDir(c).listFiles()?.forEach { it.delete() }
+    }
+
+    /** Raeumt Eintraege aelter als 30 Tage weg; beim Start aufzurufen. */
+    fun purgeOldTrash(c: Context) {
+        val limit = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+        trashDir(c).listFiles()?.forEach { f ->
+            val when_ = f.name.substringAfterLast("__").removeSuffix(".json").toLongOrNull()
+                ?: f.lastModified()
+            if (when_ < limit) f.delete()
+        }
     }
 
     /** Laufende Aufnahme sichern, damit ein Absturz nichts kostet. */
