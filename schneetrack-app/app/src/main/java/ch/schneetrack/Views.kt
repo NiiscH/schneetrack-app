@@ -21,17 +21,43 @@ import kotlin.math.ln
 import kotlin.math.sin
 
 object C {
-    const val BG = 0xFF070C13.toInt()
-    const val CARD = 0xFF121B26.toInt()
-    const val CARD2 = 0xFF18222F.toInt()
-    const val LINE = 0xFF27364A.toInt()
-    const val TX = 0xFFE9EFF7.toInt()
-    const val MU = 0xFF8EA0B8.toInt()
-    const val AC = 0xFF38BDF8.toInt()
-    const val DN = 0xFFFB7185.toInt()
-    const val UP = 0xFF34D399.toInt()
 
-    /** Farbverlauf langsam -> schnell. */
+    const val BLAU = 0
+    const val GRUEN = 1
+    const val ROT = 2
+
+    var BG = 0xFF070C13.toInt()
+    var CARD = 0xFF121B26.toInt()
+    var CARD2 = 0xFF18222F.toInt()
+    var LINE = 0xFF27364A.toInt()
+    var TX = 0xFFE9EFF7.toInt()
+    var MU = 0xFF8EA0B8.toInt()
+    var AC = 0xFF38BDF8.toInt()
+    var DN = 0xFFFB7185.toInt()
+    var UP = 0xFF34D399.toInt()
+
+    /** Setzt die Farbpalette. Danach muss die Activity neu aufgebaut werden. */
+    fun theme(which: Int) {
+        when (which) {
+            GRUEN -> {
+                BG = 0xFF050F0A.toInt(); CARD = 0xFF0E1C15.toInt(); CARD2 = 0xFF14261C.toInt()
+                LINE = 0xFF23402E.toInt(); TX = 0xFFE9F7EF.toInt(); MU = 0xFF8EB8A2.toInt()
+                AC = 0xFF34D399.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFFA3E635.toInt()
+            }
+            ROT -> {
+                BG = 0xFF120709.toInt(); CARD = 0xFF241216.toInt(); CARD2 = 0xFF2E171C.toInt()
+                LINE = 0xFF4A2730.toInt(); TX = 0xFFF7E9EC.toInt(); MU = 0xFFB88E99.toInt()
+                AC = 0xFFFB923C.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFF34D399.toInt()
+            }
+            else -> {
+                BG = 0xFF070C13.toInt(); CARD = 0xFF121B26.toInt(); CARD2 = 0xFF18222F.toInt()
+                LINE = 0xFF27364A.toInt(); TX = 0xFFE9EFF7.toInt(); MU = 0xFF8EA0B8.toInt()
+                AC = 0xFF38BDF8.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFF34D399.toInt()
+            }
+        }
+    }
+
+    /** Farbverlauf langsam -> schnell, von der Palette unabhaengig. */
     private val STOPS = intArrayOf(
         0xFF2563EB.toInt(), 0xFF06B6D4.toInt(), 0xFF22C55E.toInt(),
         0xFFEAB308.toInt(), 0xFFF97316.toInt(), 0xFFEF4444.toInt()
@@ -124,7 +150,7 @@ object Ui {
     }
 
     fun button(c: Context, label: String, filled: Boolean, color: Int = C.AC): TextView {
-        val b = text(c, label, 16f, if (filled) 0xFF05121C.toInt() else color, true)
+        val b = text(c, label, 16f, if (filled) C.BG else color, true)
         b.gravity = Gravity.CENTER
         b.setPadding(dp(c, 14), dp(c, 15), dp(c, 14), dp(c, 15))
         b.background = if (filled) roundBg(c, color, 14) else roundBg(c, C.BG, 14, 1)
@@ -259,7 +285,7 @@ object Ui {
 
     /** Runder Knopf, wie er unten rechts schwebt. */
     fun fab(c: Context, glyph: String, bg: Int): TextView {
-        val b = text(c, glyph, 24f, 0xFF05121C.toInt(), true)
+        val b = text(c, glyph, 24f, C.BG, true)
         b.gravity = Gravity.CENTER
         b.background = circle(c, bg)
         b.elevation = dp(c, 6).toFloat()
@@ -438,7 +464,7 @@ class TrackView(c: Context) : View(c) {
     override fun onDraw(cv: Canvas) {
         val radius = Ui.dp(context, 10).toFloat()
         p.style = Paint.Style.FILL
-        p.color = 0xFF0C141E.toInt()
+        p.color = C.CARD
         cv.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, p)
         if (pts.size < 3 || width == 0) return
 
@@ -500,7 +526,7 @@ class TrackView(c: Context) : View(c) {
 
         var drewMap = false
         var drewPistes = false
-        if (withMap) {
+        if (withMap && !Recorder.eco) {
             cv.save()
             val clip = Path()
             clip.addRoundRect(
@@ -510,7 +536,7 @@ class TrackView(c: Context) : View(c) {
             drewMap = drawLayer(false)
             if (drewMap) {
                 p.style = Paint.Style.FILL
-                p.color = 0x8C070C13.toInt()
+                p.color = (C.BG and 0x00FFFFFF) or 0x8C000000.toInt()
                 cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
             }
             if (pistes) drewPistes = drawLayer(true)

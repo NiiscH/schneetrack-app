@@ -14,6 +14,7 @@ object Recorder {
     var startedAt = 0L
     var accuracy = -1.0
     var baro = false          // Luftdrucksensor liefert Hoehe
+    var eco = false           // Sparmodus aktiv (seltenere Ortung, keine Kacheln)
     var lastSpeed = 0.0
     var statusText = "Bereit"
 
@@ -34,6 +35,7 @@ object Recorder {
         startedAt = 0L
         accuracy = -1.0
         lastSpeed = 0.0
+        eco = false
         stats = null
         statusText = "Bereit"
     }

@@ -13,6 +13,79 @@ import java.util.TimeZone
 
 object Gpx {
 
+    // ---------- Einlesen ----------
+
+    /** Wandelt einen Zeitstempel aus einer GPX-Datei in Millisekunden. */
+    private fun isoToMs(raw: String): Long? {
+        val s = raw.trim()
+        if (s.isEmpty()) return null
+        val patterns = arrayOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd HH:mm:ss"
+        )
+        for (p in patterns) {
+            try {
+                val f = SimpleDateFormat(p, Locale.US)
+                if (p.endsWith("'Z'")) f.timeZone = TimeZone.getTimeZone("UTC")
+                f.isLenient = false
+                return f.parse(s)?.time
+            } catch (e: Exception) {
+                // naechstes Muster
+            }
+        }
+        return null
+    }
+
+    private fun childText(e: org.w3c.dom.Element, name: String): String? {
+        val list = e.getElementsByTagName(name)
+        if (list.length == 0) return null
+        return list.item(0)?.textContent?.trim()
+    }
+
+    /** Ergebnis eines Imports. */
+    class Imported(val pts: List<Pt>, val hadTimes: Boolean)
+
+    /**
+     * Liest die Trackpunkte einer GPX-Datei. Fehlen die Zeitstempel, werden
+     * sie im Sekundentakt ergaenzt, damit Distanz und Hoehe trotzdem stimmen.
+     */
+    fun parse(ins: java.io.InputStream): Imported {
+        val f = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        f.isNamespaceAware = false
+        val doc = f.newDocumentBuilder().parse(ins)
+        val raw = ArrayList<Pt>()
+        var withTime = 0
+
+        val nodes = doc.getElementsByTagName("trkpt")
+        for (i in 0 until nodes.length) {
+            val e = nodes.item(i) as? org.w3c.dom.Element ?: continue
+            val lat = e.getAttribute("lat").trim().toDoubleOrNull() ?: continue
+            val lon = e.getAttribute("lon").trim().toDoubleOrNull() ?: continue
+            if (Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
+            val ele = childText(e, "ele")?.toDoubleOrNull()
+            val t = childText(e, "time")?.let { isoToMs(it) }
+            if (t != null) withTime++
+            raw.add(Pt(lat, lon, ele, t ?: Long.MIN_VALUE))
+        }
+
+        if (raw.isEmpty()) throw IllegalArgumentException("keine Trackpunkte gefunden")
+
+        val hadTimes = withTime == raw.size
+        var pts: List<Pt> = if (hadTimes) {
+            raw.sortedBy { it.t }
+        } else {
+            raw.mapIndexed { i, p -> Pt(p.lat, p.lon, p.ele, i * 1000L) }
+        }
+        if (pts.size > 20000) {
+            val k = Math.ceil(pts.size / 20000.0).toInt()
+            pts = pts.filterIndexed { i, _ -> i % k == 0 }
+        }
+        return Imported(pts, hadTimes)
+    }
+
+    // ---------- Schreiben ----------
+
     private fun iso(t: Long): String {
         val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
         f.timeZone = TimeZone.getTimeZone("UTC")

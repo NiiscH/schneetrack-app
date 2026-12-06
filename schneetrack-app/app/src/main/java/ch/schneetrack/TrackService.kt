@@ -18,6 +18,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.BatteryManager
 import android.os.PowerManager
 
 /**
@@ -48,6 +49,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
     private var seaLevel = Double.NaN      // Referenzdruck auf Meereshoehe
     private var lastNote = 0L
     private var sinceSave = 0
+    private var sinceBattery = 0
+    private var ecoActive = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,6 +89,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         }
 
         Recorder.reset()
+        ecoActive = false
         Recorder.recording = true
         Recorder.startedAt = System.currentTimeMillis()
         Recorder.statusText = "Suche GPS-Signal …"
@@ -103,7 +107,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
 
         lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         try {
-            lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
+            requestUpdates(false)
+            checkBattery()
         } catch (e: SecurityException) {
             Recorder.statusText = "Standortfreigabe fehlt"
             Recorder.notifyUi()
@@ -111,6 +116,46 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             Recorder.statusText = "GPS nicht verfügbar"
             Recorder.notifyUi()
         }
+    }
+
+    /**
+     * Fordert die Ortung an. Im Sparmodus seltener und erst ab acht Metern
+     * Bewegung - das kostet etwas Genauigkeit und spart spuerbar Strom.
+     */
+    private fun requestUpdates(eco: Boolean) {
+        try {
+            lm?.removeUpdates(this)
+        } catch (e: Exception) {
+        }
+        try {
+            lm?.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                if (eco) 5000L else 1000L,
+                if (eco) 8f else 0f,
+                this
+            )
+        } catch (e: SecurityException) {
+            Recorder.statusText = "Standortfreigabe fehlt"
+            Recorder.notifyUi()
+        } catch (e: Exception) {
+        }
+    }
+
+    /** Schaut nach dem Akkustand und schaltet den Sparmodus um. */
+    private fun checkBattery() {
+        val sp = getSharedPreferences("schneetrack", Context.MODE_PRIVATE)
+        val wanted = if (!sp.getBoolean("eco", false)) {
+            false
+        } else {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            pct in 0..sp.getInt("ecoLimit", 20)
+        }
+        if (wanted == ecoActive) return
+        ecoActive = wanted
+        Recorder.eco = wanted
+        requestUpdates(wanted)
+        updateNote()
     }
 
     /** Beenden, speichern und Dienst herunterfahren. */
@@ -181,9 +226,15 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         )
         Recorder.lastSpeed = if (loc.hasSpeed()) loc.speed.toDouble() else quickSpeed()
         Recorder.statusText = "Aufnahme läuft · ±" + Math.round(acc) + " m · " +
-            Recorder.pts.size + " Punkte"
+            Recorder.pts.size + " Punkte" + (if (ecoActive) " · Sparmodus" else "")
 
         if (Recorder.pts.size % 10 == 0) Recorder.stats = Analyzer.analyze(Recorder.pts)
+
+        sinceBattery++
+        if (sinceBattery >= 20) {
+            sinceBattery = 0
+            checkBattery()
+        }
 
         sinceSave++
         if (sinceSave >= 25) {
@@ -192,7 +243,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         }
 
         Recorder.notifyUi()
-        if (System.currentTimeMillis() - lastNote > 5000) updateNote()
+        if (System.currentTimeMillis() - lastNote > (if (ecoActive) 20000 else 5000)) updateNote()
     }
 
     private fun quickSpeed(): Double {
@@ -282,7 +333,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             Recorder.statusText
         } else {
             Fmt.num(s.desc, 0) + " Tiefenmeter · " + s.runs.size + " Abfahrten · " +
-                Fmt.kmh(s.maxSp, 0) + " max"
+                Fmt.kmh(s.maxSp, 0) + " max" + (if (ecoActive) " · Sparmodus" else "")
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTE_ID, buildNote(text))

@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -17,10 +18,13 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+
+    private val REQ_GPX = 11
 
     private lateinit var container: FrameLayout
     private lateinit var navRec: TextView
@@ -47,6 +51,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        C.theme(prefs().getInt("theme", C.BLAU))
+        window.statusBarColor = C.BG
+        window.navigationBarColor = C.BG
         buildFrame()
         days = Store.load(this)
         showTab(0)
@@ -87,6 +94,13 @@ class MainActivity : Activity() {
         head.gravity = Gravity.BOTTOM
         head.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6))
         head.addView(Ui.text(this, "SchneeTrack", 18f, C.TX, true))
+        val gap = View(this)
+        head.addView(gap, LinearLayout.LayoutParams(0, 1, 1f))
+        val gear = Ui.text(this, "⚙", 21f, C.MU)
+        gear.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 2), 0)
+        gear.isClickable = true
+        gear.setOnClickListener { showTab(3) }
+        head.addView(gear)
         root.addView(head)
 
         container = FrameLayout(this)
@@ -94,7 +108,7 @@ class MainActivity : Activity() {
 
         val nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
-        nav.setBackgroundColor(0xFF0C141F.toInt())
+        nav.setBackgroundColor(C.CARD)
         nav.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 10))
         navRec = navButton("Aufnahme") { showTab(0) }
         navSeason = navButton("Saison") { showTab(1) }
@@ -126,6 +140,7 @@ class MainActivity : Activity() {
         val view = when (i) {
             0 -> recScreen()
             1 -> seasonScreen()
+            3 -> settingsScreen()
             else -> dayScreen()
         }
         container.addView(view, FrameLayout.LayoutParams(
@@ -723,6 +738,192 @@ class MainActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("schneetrack", MODE_PRIVATE)
 
+    // ---------- Einstellungen ----------
+
+    private fun sectionTitle(s: String): TextView {
+        val t = Ui.text(this, s.uppercase(), 11.5f, C.MU, true)
+        t.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8))
+        return t
+    }
+
+    private fun chipRow(labels: List<String>, active: Int, onPick: (Int) -> Unit): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        for ((i, lab) in labels.withIndex()) {
+            val t = chip(lab)
+            paintChip(t, i == active)
+            t.setOnClickListener { onPick(i) }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (i > 0) lp.marginStart = Ui.dp(this, 7)
+            row.addView(t, lp)
+        }
+        return row
+    }
+
+    private fun settingsScreen(): View {
+        val col = column()
+        val sp = prefs()
+
+        col.addView(sectionTitle("Darstellung"))
+        val theme = sp.getInt("theme", C.BLAU)
+        col.addView(chipRow(listOf("Dunkelblau", "Dunkelgrün", "Dunkelrot"), theme) { pick ->
+            if (pick != theme) {
+                sp.edit().putInt("theme", pick).apply()
+                recreate()
+            }
+        })
+
+        col.addView(sectionTitle("Energiesparen"))
+        val limitRow = LinearLayout(this)
+        limitRow.orientation = LinearLayout.VERTICAL
+
+        val sw = Switch(this)
+        sw.text = "Sparmodus automatisch einschalten"
+        sw.setTextColor(C.TX)
+        sw.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4))
+        sw.isChecked = sp.getBoolean("eco", false)
+        sw.setOnCheckedChangeListener { _, on ->
+            sp.edit().putBoolean("eco", on).apply()
+            limitRow.visibility = if (on) View.VISIBLE else View.GONE
+        }
+        col.addView(sw)
+
+        val limits = listOf(10, 20, 30, 40)
+        val cur = limits.indexOf(sp.getInt("ecoLimit", 20)).let { if (it < 0) 1 else it }
+        val lbl = Ui.text(this, "Einschalten ab Akkustand", 12.5f, C.MU)
+        lbl.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6))
+        limitRow.addView(lbl)
+        limitRow.addView(chipRow(limits.map { "$it %" }, cur) { pick ->
+            sp.edit().putInt("ecoLimit", limits[pick]).apply()
+            container.removeAllViews()
+            container.addView(settingsScreen(), FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        })
+        limitRow.visibility = if (sw.isChecked) View.VISIBLE else View.GONE
+        col.addView(limitRow)
+
+        val ecoInfo = Ui.text(this,
+            "Im Sparmodus fragt die App die Position nur noch alle fünf Sekunden " +
+                "statt jede Sekunde ab und erst ab acht Metern Bewegung, lädt keine " +
+                "Kartenkacheln mehr und aktualisiert die Benachrichtigung seltener. " +
+                "Die Aufzeichnung läuft weiter, wird aber etwas grober. Sie schaltet " +
+                "sich selbst wieder ab, sobald du lädst.", 12.5f, C.MU)
+        ecoInfo.setPadding(0, Ui.dp(this, 8), 0, 0)
+        col.addView(ecoInfo)
+
+        col.addView(sectionTitle("Alte Skitage importieren"))
+        val imp = Ui.button(this, "GPX-Dateien auswählen", true)
+        imp.setOnClickListener { pickGpx() }
+        col.addView(imp)
+        col.addView(Ui.text(this,
+            "Mehrere Dateien auf einmal möglich. Funktioniert mit Exporten aus " +
+                "Ski Tracks, Strava, Garmin Connect und Komoot.", 12.5f, C.MU))
+
+        col.addView(sectionTitle("Speicher"))
+        val cache = cacheSize()
+        val clr = Ui.button(this, "Karten-Zwischenspeicher leeren (" + cache + ")", false)
+        clr.setOnClickListener {
+            val dir = java.io.File(cacheDir, "tiles")
+            dir.listFiles()?.forEach { it.delete() }
+            toast("Zwischenspeicher geleert.")
+            showTab(3)
+        }
+        col.addView(clr)
+        col.addView(Ui.text(this,
+            days.size.toString() + " gespeicherte Schneesporttage", 12.5f, C.MU))
+        col.addView(Ui.spacer(this, 20))
+        return scroll(col)
+    }
+
+    private fun cacheSize(): String {
+        var bytes = 0L
+        java.io.File(cacheDir, "tiles").listFiles()?.forEach { bytes += it.length() }
+        return if (bytes < 1024 * 1024) (bytes / 1024).toString() + " KB"
+        else Fmt.num(bytes / 1024.0 / 1024.0, 1) + " MB"
+    }
+
+    // ---------- GPX einlesen ----------
+
+    private fun pickGpx() {
+        try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            i.addCategory(Intent.CATEGORY_OPENABLE)
+            i.type = "*/*"
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            startActivityForResult(i, REQ_GPX)
+        } catch (e: Exception) {
+            toast("Dateiauswahl konnte nicht geöffnet werden.")
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, null, null, null, null)?.use { cur ->
+                val idx = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cur.moveToFirst()) {
+                    return cur.getString(idx).substringBeforeLast(".").take(40)
+                }
+            }
+        } catch (e: Exception) {
+        }
+        return "Importierter Tag"
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req != REQ_GPX || res != RESULT_OK || data == null) return
+
+        val uris = ArrayList<Uri>()
+        data.clipData?.let { cd -> for (i in 0 until cd.itemCount) uris.add(cd.getItemAt(i).uri) }
+        data.data?.let { uris.add(it) }
+        if (uris.isEmpty()) return
+
+        var ok = 0
+        var ohneZeit = 0
+        val fehler = ArrayList<String>()
+        var last: Day? = null
+        for (u in uris) {
+            val name = displayName(u)
+            try {
+                val ins = contentResolver.openInputStream(u)
+                    ?: throw IllegalArgumentException("nicht lesbar")
+                val imported = ins.use { Gpx.parse(it) }
+                if (imported.pts.size < 10) {
+                    fehler.add("$name: zu wenig Punkte")
+                    continue
+                }
+                if (!imported.hadTimes) ohneZeit++
+                val d = Day(Store.newId(), name, imported.pts)
+                Store.save(this, d)
+                last = d
+                ok++
+            } catch (e: Exception) {
+                fehler.add(name + ": " + (e.message ?: "nicht lesbar"))
+            }
+        }
+
+        days = Store.load(this)
+        val msg = StringBuilder()
+        msg.append(if (ok == 1) "1 Tag importiert." else "$ok Tage importiert.")
+        if (ohneZeit > 0) msg.append(" $ohneZeit davon ohne Zeitstempel – dort fehlen Geschwindigkeit und Dauer.")
+        if (fehler.isNotEmpty()) msg.append("\n\nNicht gelesen:\n" + fehler.joinToString("\n"))
+
+        if (fehler.isEmpty()) {
+            toast(msg.toString())
+        } else {
+            AlertDialog.Builder(this).setTitle("Import").setMessage(msg.toString())
+                .setPositiveButton("Verstanden", null).show()
+        }
+
+        if (ok > 0 && last != null) {
+            current = last
+            dayTab = 0
+            showTab(2)
+        } else {
+            showTab(1)
+        }
+    }
+
     /** Umschalter zwischen Basiskarte und Pistenebene. */
     private fun chip(label: String): TextView {
         val t = Ui.text(this, label, 13f, C.MU, true)
@@ -733,7 +934,7 @@ class MainActivity : Activity() {
     }
 
     private fun paintChip(t: TextView, on: Boolean) {
-        t.setTextColor(if (on) 0xFF05121C.toInt() else C.MU)
+        t.setTextColor(if (on) C.BG else C.MU)
         t.background = Ui.roundBg(this, if (on) C.AC else C.CARD2, 20, if (on) 0 else 1)
     }
 
