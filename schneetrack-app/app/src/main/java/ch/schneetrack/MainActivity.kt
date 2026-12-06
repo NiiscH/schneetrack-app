@@ -25,6 +25,9 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private val REQ_GPX = 11
+    private val OHNE_DATUM = "Ohne Datum"
+    private val ALLE = "Gesamt"
+    private var currentSeason: String? = null
 
     private lateinit var container: FrameLayout
     private lateinit var navRec: TextView
@@ -134,13 +137,14 @@ class MainActivity : Activity() {
     private fun showTab(i: Int) {
         tab = i
         navRec.setTextColor(if (i == 0) C.AC else C.MU)
-        navSeason.setTextColor(if (i == 1) C.AC else C.MU)
+        navSeason.setTextColor(if (i == 1 || i == 4) C.AC else C.MU)
         navDay.setTextColor(if (i == 2) C.AC else C.MU)
         container.removeAllViews()
         val view = when (i) {
             0 -> recScreen()
             1 -> seasonScreen()
             3 -> settingsScreen()
+            4 -> seasonDetailScreen()
             else -> dayScreen()
         }
         container.addView(view, FrameLayout.LayoutParams(
@@ -485,41 +489,164 @@ class MainActivity : Activity() {
             .show()
     }
 
-    // ---------- Saison ----------
+    // ---------- Saison: Uebersicht und eigener Screen je Saison ----------
 
+    /**
+     * Eine Skisaison laeuft von Juli bis Juni, ein Tag im Januar 2027 gehoert
+     * also zur Saison 2026/27. Tage ohne brauchbares Datum - etwa aus GPX-
+     * Dateien ohne Zeitstempel - bekommen eine eigene Gruppe.
+     */
+    private fun seasonLabel(t: Long): String {
+        if (t < 946684800000L) return OHNE_DATUM
+        val c = java.util.Calendar.getInstance()
+        c.timeInMillis = t
+        val y = c.get(java.util.Calendar.YEAR)
+        val month = c.get(java.util.Calendar.MONTH) + 1
+        val start = if (month >= 7) y else y - 1
+        return start.toString() + "/" + (start + 1).toString()
+    }
+
+    private fun seasonDays(key: String): List<Day> =
+        (if (key == ALLE) days else days.filter { seasonLabel(it.t) == key }).sortedBy { it.t }
+
+    private fun seasonKeys(): List<String> {
+        val set = LinkedHashSet<String>()
+        for (d in days) set.add(seasonLabel(d.t))
+        return set.sortedByDescending { if (it == OHNE_DATUM) "0000" else it }
+    }
+
+    /** Uebersicht: eine Karte je Saison, Antippen oeffnet den eigenen Screen. */
     private fun seasonScreen(): View {
         val col = column()
         if (days.isEmpty()) {
             val e = Ui.text(this, "Noch keine Schneesporttage.\n\nStarte eine Aufnahme – " +
-                "nach dem Stoppen erscheint der Tag hier.", 15f, C.MU)
+                "nach dem Stoppen erscheint der Tag hier. Alte Tage kannst du über " +
+                "das Zahnrad als GPX importieren.", 15f, C.MU)
             e.gravity = Gravity.CENTER
             e.setPadding(0, Ui.dp(this, 60), 0, 0)
             col.addView(e)
             return scroll(col)
         }
 
-        var desc = 0.0; var dist = 0.0; var mov = 0L; var runs = 0; var mx = 0.0
-        for (d in days) {
+        col.addView(Ui.spacer(this, 4))
+        col.addView(overviewCard(ALLE, days))
+        for (key in seasonKeys()) col.addView(overviewCard(key, seasonDays(key)))
+        col.addView(Ui.spacer(this, 12))
+        return scroll(col)
+    }
+
+    private fun overviewCard(key: String, list: List<Day>): View {
+        var bestSp = 0.0
+        var bestDist = 0.0
+        var bestDesc = 0.0
+        for (d in list) {
             val s = d.stats
-            desc += s.desc; dist += s.dist; mov += s.movMs
+            if (s.maxSp > bestSp) bestSp = s.maxSp
+            if (s.dist > bestDist) bestDist = s.dist
+            if (s.desc > bestDesc) bestDesc = s.desc
+        }
+
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.background = Ui.roundBg(this, C.CARD, 16, 1)
+        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12))
+        box.isClickable = true
+        box.setOnClickListener {
+            currentSeason = key
+            showTab(4)
+        }
+
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        val title = if (key == ALLE || key == OHNE_DATUM) key else "Saison $key"
+        head.addView(
+            Ui.text(this, title, 17f, C.TX, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        head.addView(Ui.text(this,
+            list.size.toString() + (if (list.size == 1) " Tag" else " Tage"), 13.5f, C.MU))
+        val arrow = Ui.text(this, " ›", 19f, C.AC, true)
+        arrow.setPadding(Ui.dp(this, 6), 0, 0, 0)
+        head.addView(arrow)
+        box.addView(head)
+
+        val sep = View(this)
+        sep.setBackgroundColor(C.LINE)
+        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1))
+        slp.topMargin = Ui.dp(this, 10)
+        slp.bottomMargin = Ui.dp(this, 10)
+        box.addView(sep, slp)
+
+        box.addView(Ui.grid(this, listOf(
+            Ui.tileSmall(this, Fmt.kmh(bestSp), "Bestes Tempo", C.AC),
+            Ui.tileSmall(this, Fmt.km(bestDist), "Beste Distanz"),
+            Ui.tileSmall(this, Fmt.m(bestDesc), "Beste Tiefenmeter", C.DN)
+        ), 3))
+
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.bottomMargin = Ui.dp(this, 10)
+        box.layoutParams = lp
+        return box
+    }
+
+    /** Eigener Screen fuer eine Saison: Summen, Balken und alle Tage. */
+    private fun seasonDetailScreen(): View {
+        val key = currentSeason ?: ALLE
+        val list = seasonDays(key)
+        val col = column()
+
+        val back = LinearLayout(this)
+        back.orientation = LinearLayout.HORIZONTAL
+        back.gravity = Gravity.CENTER_VERTICAL
+        back.isClickable = true
+        back.setOnClickListener { showTab(1) }
+        back.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 10))
+        val chev = Ui.text(this, "‹", 24f, C.AC, true)
+        chev.setPadding(0, 0, Ui.dp(this, 10), Ui.dp(this, 3))
+        back.addView(chev)
+        val title = if (key == ALLE || key == OHNE_DATUM) key else "Saison $key"
+        back.addView(Ui.text(this, title, 19f, C.TX, true))
+        col.addView(back)
+
+        if (list.isEmpty()) {
+            col.addView(Ui.text(this, "Keine Tage in dieser Saison.", 15f, C.MU))
+            return scroll(col)
+        }
+
+        var desc = 0.0; var asc = 0.0; var dist = 0.0; var mov = 0L; var runs = 0; var mx = 0.0
+        for (d in list) {
+            val s = d.stats
+            desc += s.desc; asc += s.asc; dist += s.dist; mov += s.movMs
             runs += s.runs.size; if (s.maxSp > mx) mx = s.maxSp
         }
-        col.addView(Ui.tileRow(this,
-            Ui.tile(this, days.size.toString(), "Schneesporttage", C.AC),
-            Ui.tile(this, Fmt.m(desc), "Tiefenmeter total", C.DN)))
-        col.addView(Ui.tileRow(this,
-            Ui.tile(this, Fmt.km(dist), "Distanz total"),
-            Ui.tile(this, Fmt.kmh(mx), "Saison-Bestwert", C.AC)))
-        col.addView(Ui.tileRow(this,
-            Ui.tile(this, runs.toString(), "Abfahrten total"),
-            Ui.tile(this, Fmt.dur(mov), "Fahrzeit total")))
 
-        val bars = BarsView(this)
-        bars.setDays(days.takeLast(10))
-        col.addView(Ui.card(this, "Tiefenmeter pro Tag", bars))
+        col.addView(Ui.tileRow(this,
+            Ui.tile(this, list.size.toString(), if (list.size == 1) "Tag" else "Tage", C.AC),
+            Ui.tile(this, Fmt.m(desc), "Tiefenmeter", C.DN)))
+        col.addView(Ui.tileRow(this,
+            Ui.tile(this, Fmt.km(dist), "Distanz"),
+            Ui.tile(this, Fmt.kmh(mx), "Bestes Tempo", C.AC)))
+        col.addView(Ui.tileRow(this,
+            Ui.tile(this, runs.toString(), "Abfahrten"),
+            Ui.tile(this, Fmt.dur(mov), "Fahrzeit")))
+        col.addView(Ui.tileRow(this,
+            Ui.tile(this, Fmt.m(desc / list.size), "Ø Tiefenmeter pro Tag"),
+            Ui.tile(this, Fmt.m(asc), "Aufstieg", C.UP)))
 
-        for (d in days.reversed()) col.addView(dayRow(d))
-        col.addView(Ui.spacer(this, 10))
+        if (list.size > 1) {
+            val bars = BarsView(this)
+            bars.setDays(list.takeLast(10))
+            col.addView(Ui.card(this, "Tiefenmeter pro Tag", bars))
+        }
+
+        val head = Ui.text(this, if (list.size == 1) "Der Tag" else "Alle Tage", 13f, C.MU, true)
+        head.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8))
+        col.addView(head)
+        for (d in list.reversed()) col.addView(dayRow(d))
+        col.addView(Ui.spacer(this, 14))
         return scroll(col)
     }
 

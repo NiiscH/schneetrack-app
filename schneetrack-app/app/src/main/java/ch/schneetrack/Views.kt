@@ -238,6 +238,25 @@ object Ui {
         return box
     }
 
+    /** Kompakte Kachel fuer drei nebeneinander, Wert ueber Beschriftung. */
+    fun tileSmall(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.background = roundBg(c, C.CARD2, 12)
+        box.setPadding(dp(c, 5), dp(c, 9), dp(c, 5), dp(c, 9))
+        val v = text(c, value, 15f, color, true)
+        v.gravity = Gravity.CENTER
+        v.maxLines = 1
+        val l = text(c, label, 10.5f, C.MU)
+        l.gravity = Gravity.CENTER
+        l.maxLines = 1
+        l.ellipsize = android.text.TextUtils.TruncateAt.END
+        box.addView(v)
+        box.addView(l)
+        return box
+    }
+
     /** Schmale Kachel fuer Koordinaten und Signalstaerke. */
     fun miniTile(c: Context, label: String, content: View): LinearLayout {
         val box = LinearLayout(c)
