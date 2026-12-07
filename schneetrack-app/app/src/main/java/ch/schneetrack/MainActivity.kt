@@ -58,6 +58,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.cards = prefs().getBoolean("cards", true)
         themeNow = effectiveTheme()
         C.theme(themeNow)
         window.statusBarColor = C.BG
@@ -128,7 +129,7 @@ class MainActivity : Activity() {
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.BOTTOM
         head.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6))
-        head.addView(Ui.num(this, "SchneeTrack", 20f, C.TX))
+        head.addView(if (Ui.cards) Ui.text(this, "SchneeTrack", 18f, C.TX, true) else Ui.num(this, "SchneeTrack", 20f, C.TX))
         val gap = View(this)
         head.addView(gap, LinearLayout.LayoutParams(0, 1, 1f))
         val gear = Ui.text(this, "Einstellungen", 12.5f, C.MU)
@@ -143,7 +144,7 @@ class MainActivity : Activity() {
 
         val nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
-        nav.setBackgroundColor(C.BG)
+        nav.setBackgroundColor(if (Ui.cards) C.CARD else C.BG)
         nav.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12))
         navRec = navButton("Aufnahme") { showTab(0) }
         navSeason = navButton("Saison") { showTab(1) }
@@ -154,7 +155,7 @@ class MainActivity : Activity() {
         for (b in listOf(navRec, navSeason, navDay)) {
             nav.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        root.addView(Ui.rule(this))
+        if (!Ui.cards) root.addView(Ui.rule(this))
         root.addView(nav)
         setContentView(root)
     }
@@ -219,12 +220,16 @@ class MainActivity : Activity() {
         val leadBox = LinearLayout(this)
         leadBox.orientation = LinearLayout.VERTICAL
         leadBox.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 10))
-        val leadNum = Ui.num(this, "0", 52f, C.DN)
-        leadNum.tag = "vert"
-        leadBox.addView(leadNum)
-        leadBox.addView(Ui.label(this, "Tiefenmeter"))
+        val lead = Ui.lead(this, "0", "Tiefenmeter", C.DN)
+        val leadValue = lead.getChildAt(0) as TextView
+        leadValue.tag = "vert"
+        if (Ui.cards) {
+            lead.background = Ui.roundBg(this, C.CARD, 16, 1)
+            lead.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10))
+        }
+        leadBox.addView(lead)
         col.addView(leadBox)
-        col.addView(Ui.rule(this))
+        if (Ui.cards) col.addView(Ui.spacer(this, 10)) else col.addView(Ui.rule(this))
 
         col.addView(
             Ui.grid(
@@ -1161,8 +1166,15 @@ class MainActivity : Activity() {
     private fun ruled(inner: View): LinearLayout {
         val wrap = LinearLayout(this)
         wrap.orientation = LinearLayout.VERTICAL
-        wrap.addView(inner)
-        wrap.addView(Ui.rule(this))
+        if (Ui.cards) {
+            inner.setPadding(Ui.dp(this, 12), inner.paddingTop, Ui.dp(this, 12), inner.paddingBottom)
+            inner.background = Ui.roundBg(this, C.CARD, 14, 1)
+            wrap.addView(inner)
+            wrap.addView(Ui.spacer(this, 9))
+        } else {
+            wrap.addView(inner)
+            wrap.addView(Ui.rule(this))
+        }
         wrap.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
@@ -1210,9 +1222,21 @@ class MainActivity : Activity() {
         val col = column()
         val sp = prefs()
 
+        col.addView(sectionTitle("Gestaltung"))
+        col.addView(chipRow(listOf("Kacheln", "Linien"), if (Ui.cards) 0 else 1) { pick ->
+            val wantCards = pick == 0
+            if (wantCards != Ui.cards) {
+                sp.edit().putBoolean("cards", wantCards).apply()
+                recreate()
+            }
+        })
+        col.addView(Ui.text(this,
+            "Kacheln fassen jeden Wert in einen eigenen Rahmen. Linien stellen die " +
+                "Zahlen frei und trennen sie nur durch feine Striche.", 12.5f, C.MU))
+
         col.addView(sectionTitle("Darstellung"))
         val theme = sp.getInt("theme", C.GRAPHIT)
-        col.addView(chipRow(listOf("Graphit", "Tanne", "Ziegel", "Schnee"), theme) { pick ->
+        col.addView(chipRow(listOf("Graphit", "Tanne", "Ziegel", "Schnee", "Nachtblau"), theme) { pick ->
             if (pick != theme) {
                 sp.edit().putInt("theme", pick).apply()
                 recreate()
@@ -1553,7 +1577,7 @@ class MainActivity : Activity() {
 
     private fun paintChip(t: TextView, on: Boolean) {
         t.setTextColor(if (on) C.BG else C.MU)
-        t.background = Ui.roundBg(this, if (on) C.AC else C.BG, 3, if (on) 0 else 1)
+        t.background = Ui.roundBg(this, if (on) C.AC else C.BG, if (Ui.cards) 20 else 3, if (on) 0 else 1)
     }
 
     private fun runLine(a: String, b: String, c: String, d: String, e: String, color: Int): LinearLayout {

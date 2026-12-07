@@ -29,6 +29,7 @@ object C {
     const val TANNE = 1
     const val ZIEGEL = 2
     const val SCHNEE = 3
+    const val NACHT = 4
 
     var BG = 0xFF17181A.toInt()
     var CARD = 0xFF1F2124.toInt()
@@ -63,6 +64,11 @@ object C {
                 BG = 0xFFE6E9EC.toInt(); CARD = 0xFFF7F8FA.toInt(); CARD2 = 0xFFDCE1E6.toInt()
                 LINE = 0xFFB5BDC6.toInt(); TX = 0xFF14181C.toInt(); MU = 0xFF5B646D.toInt()
                 AC = 0xFF1A5FA8.toInt(); DN = 0xFFB92D1B.toInt(); UP = 0xFF1A5FA8.toInt()
+            }
+            NACHT -> {
+                BG = 0xFF070C13.toInt(); CARD = 0xFF121B26.toInt(); CARD2 = 0xFF18222F.toInt()
+                LINE = 0xFF27364A.toInt(); TX = 0xFFE9EFF7.toInt(); MU = 0xFF8EA0B8.toInt()
+                AC = 0xFF38BDF8.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFF34D399.toInt()
             }
             else -> {
                 BG = 0xFF17181A.toInt(); CARD = 0xFF1F2124.toInt(); CARD2 = 0xFF26282C.toInt()
@@ -99,6 +105,16 @@ object Ui {
     private val CONDENSED = android.graphics.Typeface.create(
         "sans-serif-condensed", android.graphics.Typeface.BOLD
     )
+
+    /** true: Werte sitzen in Kacheln. false: getrennt durch Haarlinien. */
+    var cards = true
+
+    /** Messwert in der jeweils gewaehlten Formensprache. */
+    private fun value(c: Context, s: String, size: Float, color: Int): TextView =
+        if (cards) text(c, s, size * 0.87f, color, true) else num(c, s, size, color)
+
+    private fun surfaceBg(c: Context, surface: Int, radius: Int): android.graphics.drawable.GradientDrawable? =
+        if (cards) roundBg(c, surface, radius, 1) else null
 
     fun dp(c: Context, v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics
@@ -152,37 +168,50 @@ object Ui {
     }
 
     /** Der fuehrende Wert eines Bildschirms, ueber die volle Breite. */
-    fun lead(c: Context, value: String, label: String, color: Int): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 10), 0, dp(c, 12))
-        box.addView(num(c, value, 52f, color))
-        box.addView(label(c, label))
-        return box
+    fun lead(c: Context, v: String, lbl: String, color: Int): LinearLayout {
+        val b = LinearLayout(c)
+        b.orientation = LinearLayout.VERTICAL
+        b.setPadding(0, dp(c, 10), 0, dp(c, 12))
+        b.addView(value(c, v, 52f, color))
+        b.addView(label(c, lbl))
+        return b
     }
 
     /** Wert mit Beschriftung darunter, ohne Kasten. */
-    fun tile(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 11), 0, dp(c, 12))
-        box.addView(num(c, value, 26f, color))
-        box.addView(label(c, label))
-        return box
+    fun tile(c: Context, v: String, lbl: String, color: Int = C.TX): LinearLayout {
+        val b = LinearLayout(c)
+        b.orientation = LinearLayout.VERTICAL
+        if (cards) {
+            b.background = surfaceBg(c, C.CARD2, 14)
+            b.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10))
+        } else {
+            b.setPadding(0, dp(c, 11), 0, dp(c, 12))
+        }
+        b.addView(value(c, v, 26f, color))
+        b.addView(label(c, lbl))
+        return b
     }
 
-    fun tileSmall(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 9), 0, dp(c, 10))
-        val v = num(c, value, 19f, color)
-        v.maxLines = 1
-        box.addView(v)
-        val l = label(c, label)
+    fun tileSmall(c: Context, v: String, lbl: String, color: Int = C.TX): LinearLayout {
+        val b = LinearLayout(c)
+        b.orientation = LinearLayout.VERTICAL
+        if (cards) {
+            b.gravity = Gravity.CENTER
+            b.background = surfaceBg(c, C.CARD2, 12)
+            b.setPadding(dp(c, 5), dp(c, 9), dp(c, 5), dp(c, 9))
+        } else {
+            b.setPadding(0, dp(c, 9), 0, dp(c, 10))
+        }
+        val t = value(c, v, 19f, color)
+        t.maxLines = 1
+        if (cards) t.gravity = Gravity.CENTER
+        b.addView(t)
+        val l = label(c, lbl)
         l.maxLines = 1
         l.ellipsize = android.text.TextUtils.TruncateAt.END
-        box.addView(l)
-        return box
+        if (cards) l.gravity = Gravity.CENTER
+        b.addView(l)
+        return b
     }
 
     /** Zwei Werte nebeneinander, darunter eine Haarlinie. */
@@ -192,11 +221,11 @@ object Ui {
         val row = LinearLayout(c)
         row.orientation = LinearLayout.HORIZONTAL
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        lp.marginEnd = dp(c, 14)
+        lp.marginEnd = dp(c, if (cards) 10 else 14)
         row.addView(a, lp)
         row.addView(b ?: View(c), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         wrap.addView(row)
-        wrap.addView(rule(c))
+        if (cards) wrap.addView(spacer(c, 10)) else wrap.addView(rule(c))
         val outer = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
@@ -206,28 +235,34 @@ object Ui {
 
     /** Abschnitt: Haarlinie, kleine Ueberschrift, Inhalt. Kein Kasten. */
     fun card(c: Context, title: String?, content: View): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 18), 0, 0)
-        if (title != null) {
-            val t = text(c, title, 12.5f, C.MU)
-            t.setPadding(0, 0, 0, dp(c, 9))
-            box.addView(t)
+        val b = LinearLayout(c)
+        b.orientation = LinearLayout.VERTICAL
+        if (cards) {
+            b.background = surfaceBg(c, C.CARD, 16)
+            b.setPadding(dp(c, 12), dp(c, 12), dp(c, 12), dp(c, 12))
+        } else {
+            b.setPadding(0, dp(c, 18), 0, 0)
         }
-        box.addView(content)
+        if (title != null) {
+            val t = text(c, title, 12.5f, C.MU, cards)
+            t.setPadding(0, 0, 0, dp(c, 9))
+            b.addView(t)
+        }
+        b.addView(content)
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = dp(c, 4)
-        box.layoutParams = lp
-        return box
+        lp.bottomMargin = dp(c, if (cards) 12 else 4)
+        b.layoutParams = lp
+        return b
     }
 
     fun button(c: Context, label: String, filled: Boolean, color: Int = C.AC): TextView {
         val b = text(c, label, 15.5f, if (filled) C.BG else color, true)
         b.gravity = Gravity.CENTER
         b.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 14))
-        b.background = if (filled) roundBg(c, color, 3) else roundBg(c, C.BG, 3, 1)
+        val r = if (cards) 14 else 3
+        b.background = if (filled) roundBg(c, color, r) else roundBg(c, C.BG, r, 1)
         b.isClickable = true
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -255,19 +290,26 @@ object Ui {
     ): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 10), 0, dp(c, 10))
+        if (cards) {
+            box.background = surfaceBg(c, C.CARD, 14)
+            box.setPadding(dp(c, 10), dp(c, 9), dp(c, 10), dp(c, 10))
+            val head = text(c, (if (arrow.isEmpty()) "" else "$arrow ") + label, 11.5f, C.MU, true)
+            box.addView(head)
+        } else {
+            box.setPadding(0, dp(c, 10), 0, dp(c, 10))
+        }
 
         val vrow = LinearLayout(c)
         vrow.orientation = LinearLayout.HORIZONTAL
         vrow.gravity = Gravity.BOTTOM
-        val v = num(c, "0", 30f, valueColor)
+        val v = value(c, "0", 30f, valueColor)
         v.tag = valueTag
         vrow.addView(v)
         val u = text(c, unit, 12.5f, C.MU)
         u.setPadding(dp(c, 4), 0, 0, dp(c, 3))
         vrow.addView(u)
         box.addView(vrow)
-        box.addView(label(c, label))
+        if (!cards) box.addView(label(c, label))
 
         for (sub in listOf(sub1, sub2)) {
             if (sub == null) continue
@@ -278,7 +320,7 @@ object Ui {
                 text(c, sub.first, 12f, C.MU),
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
-            val rv = num(c, "0", 13f, C.TX)
+            val rv = value(c, "0", 13f, C.TX)
             rv.tag = sub.second
             r.addView(rv)
             box.addView(r)
@@ -286,24 +328,47 @@ object Ui {
         return box
     }
 
-    fun smallTile(c: Context, label: String, valueTag: String, color: Int = C.TX): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 10), 0, dp(c, 10))
-        val v = num(c, "0", 23f, color)
-        v.tag = valueTag
-        box.addView(v)
-        box.addView(label(c, label))
-        return box
+    fun smallTile(c: Context, lbl: String, valueTag: String, color: Int = C.TX): LinearLayout {
+        val b = LinearLayout(c)
+        b.orientation = LinearLayout.VERTICAL
+        if (cards) {
+            b.gravity = Gravity.CENTER
+            b.background = surfaceBg(c, C.CARD, 14)
+            b.setPadding(dp(c, 5), dp(c, 9), dp(c, 5), dp(c, 10))
+            val l = text(c, lbl, 11f, C.MU, true)
+            l.gravity = Gravity.CENTER
+            b.addView(l)
+            val v = value(c, "0", 23f, color)
+            v.tag = valueTag
+            v.gravity = Gravity.CENTER
+            b.addView(v)
+        } else {
+            b.setPadding(0, dp(c, 10), 0, dp(c, 10))
+            val v = value(c, "0", 23f, color)
+            v.tag = valueTag
+            b.addView(v)
+            b.addView(label(c, lbl))
+        }
+        return b
     }
 
-    fun miniTile(c: Context, label: String, content: View): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(0, dp(c, 8), 0, dp(c, 8))
-        box.addView(content)
-        box.addView(label(c, label))
-        return box
+    fun miniTile(c: Context, lbl: String, content: View): LinearLayout {
+        val b = LinearLayout(c)
+        b.orientation = LinearLayout.VERTICAL
+        if (cards) {
+            b.gravity = Gravity.CENTER
+            b.background = surfaceBg(c, C.CARD2, 12)
+            b.setPadding(dp(c, 5), dp(c, 7), dp(c, 5), dp(c, 7))
+            val l = text(c, lbl, 10f, C.MU, true)
+            l.gravity = Gravity.CENTER
+            b.addView(l)
+            b.addView(content)
+        } else {
+            b.setPadding(0, dp(c, 8), 0, dp(c, 8))
+            b.addView(content)
+            b.addView(label(c, lbl))
+        }
+        return b
     }
 
     /** Werte in Spalten, jede Zeile unten von einer Haarlinie geschlossen. */
@@ -316,11 +381,11 @@ object Ui {
             row.orientation = LinearLayout.HORIZONTAL
             for (k in 0 until columns) {
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                if (k < columns - 1) lp.marginEnd = dp(c, 12)
+                if (k < columns - 1) lp.marginEnd = dp(c, if (cards) 9 else 12)
                 row.addView(if (i + k < cells.size) cells[i + k] else View(c), lp)
             }
             col.addView(row)
-            col.addView(rule(c))
+            if (cards) col.addView(spacer(c, 9)) else col.addView(rule(c))
             i += columns
         }
         return col
