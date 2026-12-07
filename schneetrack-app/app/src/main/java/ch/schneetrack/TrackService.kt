@@ -177,7 +177,7 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         stopEverything()
         if (pts.size >= 30) {
             val gebiet = Resorts.nearest(pts)
-            val label = if (gebiet != null) gebiet + " · " + Fmt.tag(pts[0].t)
+            val label = if (gebiet != null) gebiet + ", " + Fmt.tag(pts[0].t)
             else "Schneesporttag " + Fmt.tag(pts[0].t)
             val day = Day(Store.newId(), label, pts)
             Store.save(this, day)
@@ -260,8 +260,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
             Pt(loc.latitude, loc.longitude, ele?.let { Math.round(it * 10.0) / 10.0 }, t)
         )
         Recorder.lastSpeed = if (loc.hasSpeed()) loc.speed.toDouble() else quickSpeed()
-        Recorder.statusText = "Aufnahme läuft · ±" + Math.round(acc) + " m · " +
-            Recorder.pts.size + " Punkte" + (if (ecoActive) " · Sparmodus" else "")
+        Recorder.statusText = "Aufnahme läuft, ±" + Math.round(acc) + " m, " +
+            Recorder.pts.size + " Punkte" + (if (ecoActive) ", Sparmodus" else "")
 
         if (Recorder.pts.size % 10 == 0) Recorder.stats = Analyzer.analyze(Recorder.pts)
 
@@ -398,8 +398,8 @@ class TrackService : Service(), LocationListener, SensorEventListener {
         val text = if (s == null || s.n < 10) {
             Recorder.statusText
         } else {
-            Fmt.num(s.desc, 0) + " Tiefenmeter · " + s.runs.size + " Abfahrten · " +
-                Fmt.kmh(s.maxSp, 0) + " max" + (if (ecoActive) " · Sparmodus" else "")
+            Fmt.num(s.desc, 0) + " Tiefenmeter, " + s.runs.size + " Abfahrten, " +
+                Fmt.kmh(s.maxSp, 0) + " max" + (if (ecoActive) ", Sparmodus" else "")
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTE_ID, buildNote(text))

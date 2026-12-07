@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private val OHNE_DATUM = "Ohne Datum"
     private val ALLE = "Gesamt"
     private var currentSeason: String? = null
-    private var themeNow = C.BLAU
+    private var themeNow = C.GRAPHIT
     /** Von wo aus ein Tag geoeffnet wurde, damit Zurueck dorthin fuehrt. */
     private var dayFrom = 1
 
@@ -128,11 +128,11 @@ class MainActivity : Activity() {
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.BOTTOM
         head.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6))
-        head.addView(Ui.text(this, "SchneeTrack", 18f, C.TX, true))
+        head.addView(Ui.num(this, "SchneeTrack", 20f, C.TX))
         val gap = View(this)
         head.addView(gap, LinearLayout.LayoutParams(0, 1, 1f))
-        val gear = Ui.text(this, "⚙", 21f, C.MU)
-        gear.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 2), 0)
+        val gear = Ui.text(this, "Einstellungen", 12.5f, C.MU)
+        gear.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 2), Ui.dp(this, 2))
         gear.isClickable = true
         gear.setOnClickListener { showTab(3) }
         head.addView(gear)
@@ -143,8 +143,8 @@ class MainActivity : Activity() {
 
         val nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
-        nav.setBackgroundColor(C.CARD)
-        nav.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 10))
+        nav.setBackgroundColor(C.BG)
+        nav.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 12))
         navRec = navButton("Aufnahme") { showTab(0) }
         navSeason = navButton("Saison") { showTab(1) }
         navDay = navButton("Tag") {
@@ -154,6 +154,7 @@ class MainActivity : Activity() {
         for (b in listOf(navRec, navSeason, navDay)) {
             nav.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        root.addView(Ui.rule(this))
         root.addView(nav)
         setContentView(root)
     }
@@ -215,24 +216,34 @@ class MainActivity : Activity() {
     private fun dashboard(): LinearLayout {
         val col = column()
 
+        val leadBox = LinearLayout(this)
+        leadBox.orientation = LinearLayout.VERTICAL
+        leadBox.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 10))
+        val leadNum = Ui.num(this, "0", 52f, C.DN)
+        leadNum.tag = "vert"
+        leadBox.addView(leadNum)
+        leadBox.addView(Ui.label(this, "Tiefenmeter"))
+        col.addView(leadBox)
+        col.addView(Ui.rule(this))
+
         col.addView(
             Ui.grid(
                 this, listOf(
                     Ui.bigTile(
-                        this, "▼", "Max. Geschwindigkeit", "km/h", "mx",
-                        "Durchschnitt" to "avg", null, C.AC
+                        this, "", "Höchste Geschwindigkeit", "km/h", "mx",
+                        "Durchschnitt" to "avg", null, C.TX
                     ),
                     Ui.bigTile(
-                        this, "▼", "Ski-Distanz", "km", "skid",
-                        "▲ Aufstieg" to "updist", "Gesamt" to "totdist"
+                        this, "", "Distanz in Abfahrten", "km", "skid",
+                        "Aufstieg" to "updist", "Gesamt" to "totdist"
                     ),
                     Ui.bigTile(
-                        this, "▼", "Ski Vertikale", "m", "vert",
-                        "▲ Steigung" to "asc", "Gesamt" to "verttot", C.DN
+                        this, "", "Aufstieg und Lift", "m", "asc",
+                        "Auf und ab" to "verttot", null, C.UP
                     ),
                     Ui.bigTile(
                         this, "", "Höhe", "m", "ele",
-                        "Max" to "elemax", "Min" to "elemin"
+                        "Höchster Punkt" to "elemax", "Tiefster Punkt" to "elemin"
                     )
                 ), 2
             )
@@ -241,30 +252,25 @@ class MainActivity : Activity() {
         col.addView(
             Ui.grid(
                 this, listOf(
-                    Ui.smallTile(this, "▼ Läufe", "runs"),
-                    Ui.smallTile(this, "◣ Neigung", "slope"),
-                    Ui.smallTile(this, "Dauer", "dur", C.AC)
+                    Ui.smallTile(this, "Abfahrten", "runs"),
+                    Ui.smallTile(this, "Neigung", "slope"),
+                    Ui.smallTile(this, "Dauer", "dur")
                 ), 3
             )
         )
 
-        val lat = Ui.text(this, "–––––", 13f, C.TX, true)
+        val lat = Ui.num(this, "–", 15f, C.TX)
         lat.tag = "lat"
-        lat.gravity = Gravity.CENTER
-        val lon = Ui.text(this, "–––––", 13f, C.TX, true)
+        val lon = Ui.num(this, "–", 15f, C.TX)
         lon.tag = "lon"
-        lon.gravity = Gravity.CENTER
         val bars = GpsBarsView(this)
         gpsBars = bars
-        val barWrap = LinearLayout(this)
-        barWrap.gravity = Gravity.CENTER
-        barWrap.addView(bars)
 
         col.addView(
             Ui.grid(
                 this, listOf(
                     Ui.miniTile(this, "Breite", lat),
-                    Ui.miniTile(this, "GPS", barWrap),
+                    Ui.miniTile(this, "Signal", bars),
                     Ui.miniTile(this, "Länge", lon)
                 ), 3
             )
@@ -272,7 +278,7 @@ class MainActivity : Activity() {
 
         val chart = ChartView(this, C.AC, false, "m ü. M.")
         profileChart = chart
-        col.addView(Ui.card(this, "Profil", chart))
+        col.addView(Ui.card(this, "Höhenverlauf", chart))
         return col
     }
 
@@ -402,7 +408,7 @@ class MainActivity : Activity() {
                 map.interactive = true
                 map.pistes = prefs().getBoolean("pistes", true)
                 liveMap = map
-                col.addView(Ui.card(this, "Gefahrene Spur – Farbe = Geschwindigkeit", map))
+                col.addView(Ui.card(this, "Gefahrene Spur, nach Geschwindigkeit eingefärbt", map))
                 val hint = Ui.text(this,
                     "Die Spur wächst mit jeder Aufzeichnung mit. Die Karte darunter " +
                         "braucht beim ersten Laden Empfang.", 12.5f, C.MU)
@@ -429,8 +435,7 @@ class MainActivity : Activity() {
         for ((i, r) in st.runs.withIndex()) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
-            row.background = Ui.roundBg(this, C.CARD, 14, 1)
-            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+            row.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12))
 
             val num = Ui.text(this, (i + 1).toString(), 20f, C.AC, true)
             num.gravity = Gravity.CENTER
@@ -440,7 +445,7 @@ class MainActivity : Activity() {
             val mid = column()
             mid.addView(Ui.text(this, Fmt.m(r.drop.toDouble()) + " Tiefenmeter", 15f, C.DN, true))
             mid.addView(Ui.text(this,
-                Fmt.km(r.dist, 2) + " · " + Fmt.dur(r.ms) + " · ab " + r.top + " m", 12.5f, C.MU))
+                Fmt.km(r.dist, 2) + ", " + Fmt.dur(r.ms) + ", ab " + r.top + " m", 12.5f, C.MU))
             row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
             val right = column()
@@ -458,8 +463,7 @@ class MainActivity : Activity() {
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            lp.bottomMargin = Ui.dp(this, 8)
-            box.addView(row, lp)
+            box.addView(ruled(row), lp)
         }
     }
 
@@ -584,8 +588,7 @@ class MainActivity : Activity() {
 
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
-        box.background = Ui.roundBg(this, C.CARD, 16, 1)
-        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12))
+        box.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14))
         box.isClickable = true
         box.setOnClickListener {
             currentSeason = key
@@ -623,9 +626,9 @@ class MainActivity : Activity() {
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = Ui.dp(this, 10)
+        lp.bottomMargin = 0
         box.layoutParams = lp
-        return box
+        return ruled(box)
     }
 
     /** Schmale Karte, die nur weiterfuehrt. */
@@ -633,8 +636,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.background = Ui.roundBg(this, C.CARD, 16, 1)
-        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13))
+        row.setPadding(0, Ui.dp(this, 15), 0, Ui.dp(this, 15))
         row.isClickable = true
         row.setOnClickListener { onTap() }
         val mid = column()
@@ -645,9 +647,9 @@ class MainActivity : Activity() {
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = Ui.dp(this, 10)
+        lp.bottomMargin = 0
         row.layoutParams = lp
-        return row
+        return ruled(row)
     }
 
     /** Bestwerte ueber alle gespeicherten Tage. */
@@ -709,8 +711,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.background = Ui.roundBg(this, C.CARD, 14, 1)
-        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+        row.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13))
         if (d != null) {
             row.isClickable = true
             row.setOnClickListener {
@@ -723,15 +724,15 @@ class MainActivity : Activity() {
         val mid = column()
         mid.addView(Ui.text(this, label, 13.5f, C.MU))
         mid.addView(Ui.text(this, value, 20f, color, true))
-        if (d != null) mid.addView(Ui.text(this, d.name + " · " + Fmt.datum(d.t), 12f, C.MU))
+        if (d != null) mid.addView(Ui.text(this, d.name + ", " + Fmt.datum(d.t), 12f, C.MU))
         row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (d != null) row.addView(Ui.text(this, "›", 18f, C.AC, true))
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = Ui.dp(this, 9)
+        lp.bottomMargin = 0
         row.layoutParams = lp
-        return row
+        return ruled(row)
     }
 
     /** Eigener Screen fuer eine Saison: Summen, Balken und alle Tage. */
@@ -795,8 +796,7 @@ class MainActivity : Activity() {
     private fun dayRow(d: Day): View {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
-        row.background = Ui.roundBg(this, C.CARD, 14, 1)
-        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12))
+        row.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13))
         row.isClickable = true
         row.setOnClickListener {
             current = d
@@ -808,7 +808,7 @@ class MainActivity : Activity() {
         val left = column()
         left.addView(Ui.text(this, d.name, 15.5f, C.TX, true))
         left.addView(Ui.text(this,
-            Fmt.datum(d.t) + " · " + Fmt.km(d.stats.dist) + " · " + d.stats.runs.size + " Abf.",
+            Fmt.datum(d.t) + ", " + Fmt.km(d.stats.dist) + ", " + d.stats.runs.size + " Abf.",
             12.5f, C.MU))
         row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -827,9 +827,9 @@ class MainActivity : Activity() {
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = Ui.dp(this, 9)
+        lp.bottomMargin = 0
         row.layoutParams = lp
-        return row
+        return ruled(row)
     }
 
     // ---------- Einzelner Tag, mit vier Reitern ----------
@@ -862,7 +862,7 @@ class MainActivity : Activity() {
         outer.addView(top)
 
         val sub = Ui.text(this,
-            Fmt.datum(d.t) + " · " + Fmt.uhr(d.t) + "–" + Fmt.uhr(d.tEnd), 12.5f, C.MU)
+            Fmt.datum(d.t) + ", " + Fmt.uhr(d.t) + "–" + Fmt.uhr(d.tEnd), 12.5f, C.MU)
         sub.setPadding(Ui.dp(this, 38), 0, Ui.dp(this, 14), Ui.dp(this, 8))
         outer.addView(sub)
 
@@ -980,7 +980,7 @@ class MainActivity : Activity() {
                 col.addView(row)
 
                 col.addView(Ui.card(this,
-                    "Farbe = Geschwindigkeit · zwei Finger zum Zoomen", map))
+                    "Spur nach Geschwindigkeit eingefärbt, zwei Finger zum Zoomen", map))
 
                 val info = Ui.text(this,
                     "Tippe ins Höhenprofil, um die Stelle auf der Karte zu sehen.", 12.5f, C.MU)
@@ -993,7 +993,7 @@ class MainActivity : Activity() {
                     if (q != null) {
                         val hoehe = if (i < s.ele.size && !s.ele[i].isNaN()) s.ele[i] else null
                         val tempo = if (i < s.sp.size && !s.sp[i].isNaN()) s.sp[i] else 0.0
-                        info.text = Fmt.uhr(q.t) + " · " + Fmt.m(hoehe) + " · " + Fmt.kmh(tempo)
+                        info.text = Fmt.uhr(q.t) + ", " + Fmt.m(hoehe) + ", " + Fmt.kmh(tempo)
                     }
                 }
                 val profBox = column()
@@ -1032,8 +1032,8 @@ class MainActivity : Activity() {
                 ), 3))
                 zeit.addView(Ui.text(this,
                     s.lifts.toString() + (if (s.lifts == 1) " Aufstieg" else " Aufstiege") +
-                        " · " + s.runs.size + (if (s.runs.size == 1) " Abfahrt" else " Abfahrten") +
-                        " · " + Fmt.dur(s.durMs) + " insgesamt", 12.5f, C.MU))
+                        ", " + s.runs.size + (if (s.runs.size == 1) " Abfahrt" else " Abfahrten") +
+                        ", " + Fmt.dur(s.durMs) + " insgesamt", 12.5f, C.MU))
                 col.addView(Ui.card(this, "Zeitaufteilung", zeit))
             }
             else -> {
@@ -1157,14 +1157,26 @@ class MainActivity : Activity() {
         return col
     }
 
+    /** Zeile ohne Kasten, unten von einer Haarlinie geschlossen. */
+    private fun ruled(inner: View): LinearLayout {
+        val wrap = LinearLayout(this)
+        wrap.orientation = LinearLayout.VERTICAL
+        wrap.addView(inner)
+        wrap.addView(Ui.rule(this))
+        wrap.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        return wrap
+    }
+
     private fun prefs() = getSharedPreferences("schneetrack", MODE_PRIVATE)
 
     /** Gewaehlte Palette, bei Tagesautomatik tagsueber die helle. */
     private fun effectiveTheme(): Int {
-        val base = prefs().getInt("theme", C.BLAU)
+        val base = prefs().getInt("theme", C.GRAPHIT)
         if (!prefs().getBoolean("autoLight", false)) return base
         val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        return if (h in 8..16) C.HELL else base
+        return if (h in 8..16) C.SCHNEE else base
     }
 
     /** Dialoge passen sich der Palette an, sonst wird Text unlesbar. */
@@ -1199,8 +1211,8 @@ class MainActivity : Activity() {
         val sp = prefs()
 
         col.addView(sectionTitle("Darstellung"))
-        val theme = sp.getInt("theme", C.BLAU)
-        col.addView(chipRow(listOf("Dunkelblau", "Dunkelgrün", "Dunkelrot", "Hell"), theme) { pick ->
+        val theme = sp.getInt("theme", C.GRAPHIT)
+        col.addView(chipRow(listOf("Graphit", "Tanne", "Ziegel", "Schnee"), theme) { pick ->
             if (pick != theme) {
                 sp.edit().putInt("theme", pick).apply()
                 recreate()
@@ -1208,7 +1220,7 @@ class MainActivity : Activity() {
         })
 
         val auto = Switch(this)
-        auto.text = "Tagsüber automatisch hell (8–17 Uhr)"
+        auto.text = "Tagsüber Schnee (8 bis 17 Uhr)"
         auto.setTextColor(C.TX)
         auto.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2))
         auto.isChecked = sp.getBoolean("autoLight", false)
@@ -1218,8 +1230,8 @@ class MainActivity : Activity() {
         }
         col.addView(auto)
         col.addView(Ui.text(this,
-            "Der helle Modus ist für Sonne und Schneeblendung gedacht; die dunklen " +
-                "Paletten schonen abends die Augen und den Akku.", 12.5f, C.MU))
+            "Schnee ist für Sonne und Blendung gemacht, die dunklen Paletten für " +
+                "Abende und Gondelfahrten.", 12.5f, C.MU))
 
         col.addView(sectionTitle("Energiesparen"))
         val limitRow = LinearLayout(this)
@@ -1345,11 +1357,10 @@ class MainActivity : Activity() {
 
         for ((d, when_) in list) {
             val box = column()
-            box.background = Ui.roundBg(this, C.CARD, 14, 1)
-            box.setPadding(Ui.dp(this, 12), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11))
+            box.setPadding(0, Ui.dp(this, 13), 0, Ui.dp(this, 13))
             box.addView(Ui.text(this, d.name, 15.5f, C.TX, true))
             box.addView(Ui.text(this,
-                Fmt.datum(d.t) + " · " + Fmt.m(d.stats.desc) + " abwärts", 12.5f, C.MU))
+                Fmt.datum(d.t) + ", " + Fmt.m(d.stats.desc) + " abwärts", 12.5f, C.MU))
             box.addView(Ui.text(this, "Gelöscht am " + Fmt.datum(when_), 12f, C.MU))
 
             val row = LinearLayout(this)
@@ -1498,7 +1509,7 @@ class MainActivity : Activity() {
                 if (!imported.hadTimes) ohneZeit++
                 val gebiet = Resorts.nearest(imported.pts)
                 val label = if (gebiet != null && imported.hadTimes)
-                    gebiet + " · " + Fmt.tag(imported.pts[0].t) else name
+                    gebiet + ", " + Fmt.tag(imported.pts[0].t) else name
                 val d = Day(Store.newId(), label, imported.pts)
                 Store.save(this, d)
                 last = d
@@ -1542,7 +1553,7 @@ class MainActivity : Activity() {
 
     private fun paintChip(t: TextView, on: Boolean) {
         t.setTextColor(if (on) C.BG else C.MU)
-        t.background = Ui.roundBg(this, if (on) C.AC else C.CARD2, 20, if (on) 0 else 1)
+        t.background = Ui.roundBg(this, if (on) C.AC else C.BG, 3, if (on) 0 else 1)
     }
 
     private fun runLine(a: String, b: String, c: String, d: String, e: String, color: Int): LinearLayout {

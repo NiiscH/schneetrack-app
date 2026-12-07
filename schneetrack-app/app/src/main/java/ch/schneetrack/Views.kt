@@ -25,54 +25,54 @@ import kotlin.math.sin
 
 object C {
 
-    const val BLAU = 0
-    const val GRUEN = 1
-    const val ROT = 2
-    const val HELL = 3
+    const val GRAPHIT = 0
+    const val TANNE = 1
+    const val ZIEGEL = 2
+    const val SCHNEE = 3
 
-    var BG = 0xFF070C13.toInt()
-    var CARD = 0xFF121B26.toInt()
-    var CARD2 = 0xFF18222F.toInt()
-    var LINE = 0xFF27364A.toInt()
-    var TX = 0xFFE9EFF7.toInt()
-    var MU = 0xFF8EA0B8.toInt()
-    var AC = 0xFF38BDF8.toInt()
-    var DN = 0xFFFB7185.toInt()
-    var UP = 0xFF34D399.toInt()
+    var BG = 0xFF17181A.toInt()
+    var CARD = 0xFF1F2124.toInt()
+    var CARD2 = 0xFF26282C.toInt()
+    var LINE = 0xFF33373D.toInt()
+    var TX = 0xFFECEEF0.toInt()
+    var MU = 0xFF8C939B.toInt()
 
-    /** Setzt die Farbpalette. Danach muss die Activity neu aufgebaut werden. */
-    /** True, wenn die aktuelle Palette hell ist. */
+    /** Signalfarben nach dem Pistensystem: rot abwaerts, blau aufwaerts. */
+    var AC = 0xFF2E7FD1.toInt()
+    var DN = 0xFFD8402C.toInt()
+    var UP = 0xFF2E7FD1.toInt()
+
     var light = false
         private set
 
     fun theme(which: Int) {
-        light = which == HELL
+        light = which == SCHNEE
         when (which) {
-            GRUEN -> {
-                BG = 0xFF050F0A.toInt(); CARD = 0xFF0E1C15.toInt(); CARD2 = 0xFF14261C.toInt()
-                LINE = 0xFF23402E.toInt(); TX = 0xFFE9F7EF.toInt(); MU = 0xFF8EB8A2.toInt()
-                AC = 0xFF34D399.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFFA3E635.toInt()
+            TANNE -> {
+                BG = 0xFF141916.toInt(); CARD = 0xFF1C2320.toInt(); CARD2 = 0xFF232B27.toInt()
+                LINE = 0xFF2F3A34.toInt(); TX = 0xFFE8EEEA.toInt(); MU = 0xFF8A968F.toInt()
+                AC = 0xFF4E9E6A.toInt(); DN = 0xFFD8402C.toInt(); UP = 0xFF4E9E6A.toInt()
             }
-            ROT -> {
-                BG = 0xFF120709.toInt(); CARD = 0xFF241216.toInt(); CARD2 = 0xFF2E171C.toInt()
-                LINE = 0xFF4A2730.toInt(); TX = 0xFFF7E9EC.toInt(); MU = 0xFFB88E99.toInt()
-                AC = 0xFFFB923C.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFF34D399.toInt()
+            ZIEGEL -> {
+                BG = 0xFF1A1514.toInt(); CARD = 0xFF241D1B.toInt(); CARD2 = 0xFF2C2321.toInt()
+                LINE = 0xFF3D302C.toInt(); TX = 0xFFF0EAE8.toInt(); MU = 0xFF9A8D88.toInt()
+                AC = 0xFFC9603F.toInt(); DN = 0xFFD8402C.toInt(); UP = 0xFFB08A5E.toInt()
             }
-            HELL -> {
-                // Fuer Sonne und Schneeblendung: heller Grund, kraeftige Farben
-                BG = 0xFFF1F4F8.toInt(); CARD = 0xFFFFFFFF.toInt(); CARD2 = 0xFFE4EAF2.toInt()
-                LINE = 0xFFB9C6D6.toInt(); TX = 0xFF0A1420.toInt(); MU = 0xFF4C5E73.toInt()
-                AC = 0xFF0366A6.toInt(); DN = 0xFFB4123C.toInt(); UP = 0xFF11703A.toInt()
+            SCHNEE -> {
+                // Firn im Schatten: kuehles Papiergrau, dunkle Tinte, hoher Kontrast
+                BG = 0xFFE6E9EC.toInt(); CARD = 0xFFF7F8FA.toInt(); CARD2 = 0xFFDCE1E6.toInt()
+                LINE = 0xFFB5BDC6.toInt(); TX = 0xFF14181C.toInt(); MU = 0xFF5B646D.toInt()
+                AC = 0xFF1A5FA8.toInt(); DN = 0xFFB92D1B.toInt(); UP = 0xFF1A5FA8.toInt()
             }
             else -> {
-                BG = 0xFF070C13.toInt(); CARD = 0xFF121B26.toInt(); CARD2 = 0xFF18222F.toInt()
-                LINE = 0xFF27364A.toInt(); TX = 0xFFE9EFF7.toInt(); MU = 0xFF8EA0B8.toInt()
-                AC = 0xFF38BDF8.toInt(); DN = 0xFFFB7185.toInt(); UP = 0xFF34D399.toInt()
+                BG = 0xFF17181A.toInt(); CARD = 0xFF1F2124.toInt(); CARD2 = 0xFF26282C.toInt()
+                LINE = 0xFF33373D.toInt(); TX = 0xFFECEEF0.toInt(); MU = 0xFF8C939B.toInt()
+                AC = 0xFF2E7FD1.toInt(); DN = 0xFFD8402C.toInt(); UP = 0xFF2E7FD1.toInt()
             }
         }
     }
 
-    /** Farbverlauf langsam -> schnell, von der Palette unabhaengig. */
+    /** Farbverlauf langsam bis schnell auf der Karte, von der Palette unabhaengig. */
     private val STOPS = intArrayOf(
         0xFF2563EB.toInt(), 0xFF06B6D4.toInt(), 0xFF22C55E.toInt(),
         0xFFEAB308.toInt(), 0xFFF97316.toInt(), 0xFFEF4444.toInt()
@@ -95,6 +95,11 @@ object C {
 }
 
 object Ui {
+
+    private val CONDENSED = android.graphics.Typeface.create(
+        "sans-serif-condensed", android.graphics.Typeface.BOLD
+    )
+
     fun dp(c: Context, v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics
     ).toInt()
@@ -108,72 +113,126 @@ object Ui {
         return t
     }
 
+    /** Messwert: Schmalschnitt, fett, eng gesetzt. Das Motiv der Oberflaeche. */
+    fun num(c: Context, s: String, size: Float, color: Int): TextView {
+        val t = TextView(c)
+        t.text = s
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        t.setTextColor(color)
+        t.typeface = CONDENSED
+        t.letterSpacing = -0.025f
+        t.includeFontPadding = false
+        return t
+    }
+
+    /** Beschriftung: klein, grau, normale Schreibweise. */
+    fun label(c: Context, s: String): TextView {
+        val t = text(c, s, 12.5f, C.MU)
+        t.setPadding(0, dp(c, 2), 0, 0)
+        return t
+    }
+
+    /** Haarlinie als Trennung statt Rahmen. */
+    fun rule(c: Context, top: Int = 0, bottom: Int = 0): View {
+        val v = View(c)
+        v.setBackgroundColor(C.LINE)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 1) / 2))
+        lp.topMargin = dp(c, top)
+        lp.bottomMargin = dp(c, bottom)
+        v.layoutParams = lp
+        return v
+    }
+
     fun roundBg(c: Context, color: Int, radius: Int, stroke: Int = 0): android.graphics.drawable.GradientDrawable {
         val g = android.graphics.drawable.GradientDrawable()
         g.cornerRadius = dp(c, radius).toFloat()
         g.setColor(color)
-        if (stroke > 0) g.setStroke(dp(c, 1), C.LINE)
+        if (stroke > 0) g.setStroke(Math.max(1, dp(c, 1) / 2), C.LINE)
         return g
     }
 
-    /** Eine Kachel mit grosser Zahl und Beschriftung. */
-    fun tile(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
+    /** Der fuehrende Wert eines Bildschirms, ueber die volle Breite. */
+    fun lead(c: Context, value: String, label: String, color: Int): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
-        box.background = roundBg(c, C.CARD2, 14, 1)
-        box.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10))
-        box.addView(text(c, value, 22f, color, true))
-        box.addView(text(c, label, 12f, C.MU))
+        box.setPadding(0, dp(c, 10), 0, dp(c, 12))
+        box.addView(num(c, value, 52f, color))
+        box.addView(label(c, label))
         return box
     }
 
-    /** Zwei Kacheln nebeneinander. */
+    /** Wert mit Beschriftung darunter, ohne Kasten. */
+    fun tile(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(0, dp(c, 11), 0, dp(c, 12))
+        box.addView(num(c, value, 26f, color))
+        box.addView(label(c, label))
+        return box
+    }
+
+    fun tileSmall(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
+        val box = LinearLayout(c)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(0, dp(c, 9), 0, dp(c, 10))
+        val v = num(c, value, 19f, color)
+        v.maxLines = 1
+        box.addView(v)
+        val l = label(c, label)
+        l.maxLines = 1
+        l.ellipsize = android.text.TextUtils.TruncateAt.END
+        box.addView(l)
+        return box
+    }
+
+    /** Zwei Werte nebeneinander, darunter eine Haarlinie. */
     fun tileRow(c: Context, a: View, b: View?): LinearLayout {
+        val wrap = LinearLayout(c)
+        wrap.orientation = LinearLayout.VERTICAL
         val row = LinearLayout(c)
         row.orientation = LinearLayout.HORIZONTAL
         val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        lp.marginEnd = dp(c, 5)
-        val lp2 = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        lp2.marginStart = dp(c, 5)
+        lp.marginEnd = dp(c, 14)
         row.addView(a, lp)
-        if (b != null) row.addView(b, lp2) else row.addView(View(c), lp2)
+        row.addView(b ?: View(c), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        wrap.addView(row)
+        wrap.addView(rule(c))
         val outer = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        outer.bottomMargin = dp(c, 10)
-        row.layoutParams = outer
-        return row
+        wrap.layoutParams = outer
+        return wrap
     }
 
+    /** Abschnitt: Haarlinie, kleine Ueberschrift, Inhalt. Kein Kasten. */
     fun card(c: Context, title: String?, content: View): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
-        box.background = roundBg(c, C.CARD, 16, 1)
-        box.setPadding(dp(c, 12), dp(c, 12), dp(c, 12), dp(c, 12))
+        box.setPadding(0, dp(c, 18), 0, 0)
         if (title != null) {
-            val t = text(c, title, 13f, C.MU, true)
-            t.setPadding(0, 0, 0, dp(c, 8))
+            val t = text(c, title, 12.5f, C.MU)
+            t.setPadding(0, 0, 0, dp(c, 9))
             box.addView(t)
         }
         box.addView(content)
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = dp(c, 12)
+        lp.bottomMargin = dp(c, 4)
         box.layoutParams = lp
         return box
     }
 
     fun button(c: Context, label: String, filled: Boolean, color: Int = C.AC): TextView {
-        val b = text(c, label, 16f, if (filled) C.BG else color, true)
+        val b = text(c, label, 15.5f, if (filled) C.BG else color, true)
         b.gravity = Gravity.CENTER
-        b.setPadding(dp(c, 14), dp(c, 15), dp(c, 14), dp(c, 15))
-        b.background = if (filled) roundBg(c, color, 14) else roundBg(c, C.BG, 14, 1)
+        b.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 14))
+        b.background = if (filled) roundBg(c, color, 3) else roundBg(c, C.BG, 3, 1)
         b.isClickable = true
         val lp = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        lp.bottomMargin = dp(c, 10)
+        lp.bottomMargin = dp(c, 9)
         b.layoutParams = lp
         return b
     }
@@ -185,9 +244,9 @@ object Ui {
     }
 
     /**
-     * Grosse Kachel des Armaturenbretts: Kopfzeile, hervorgehobener Wert mit
-     * Einheit, darunter bis zu zwei Zusatzzeilen. Die Werte bekommen ein Tag,
-     * damit sie spaeter einzeln aktualisiert werden koennen.
+     * Grosse Kachel des Aufnahmebildschirms: Wert mit Einheit, darunter die
+     * Beschriftung und bis zu zwei Nebenwerte. Die Werte tragen ein Tag,
+     * damit sie einzeln aktualisiert werden koennen.
      */
     fun bigTile(
         c: Context, arrow: String, label: String, unit: String, valueTag: String,
@@ -196,39 +255,30 @@ object Ui {
     ): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
-        box.background = roundBg(c, C.CARD, 14, 1)
-        box.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 9))
-
-        val head = text(c, (if (arrow.isEmpty()) "" else "$arrow ") + label.uppercase(), 11f, C.MU, true)
-        head.letterSpacing = 0.03f
-        box.addView(head)
+        box.setPadding(0, dp(c, 10), 0, dp(c, 10))
 
         val vrow = LinearLayout(c)
         vrow.orientation = LinearLayout.HORIZONTAL
         vrow.gravity = Gravity.BOTTOM
-        val v = text(c, "0", 26f, valueColor, true)
+        val v = num(c, "0", 30f, valueColor)
         v.tag = valueTag
-        v.gravity = Gravity.CENTER
-        v.background = roundBg(c, C.CARD2, 10)
-        v.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 4))
-        val vlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        vlp.topMargin = dp(c, 5)
-        vrow.addView(v, vlp)
-        val u = text(c, unit, 12f, C.MU, true)
-        u.setPadding(dp(c, 5), 0, 0, dp(c, 5))
+        vrow.addView(v)
+        val u = text(c, unit, 12.5f, C.MU)
+        u.setPadding(dp(c, 4), 0, 0, dp(c, 3))
         vrow.addView(u)
         box.addView(vrow)
+        box.addView(label(c, label))
 
         for (sub in listOf(sub1, sub2)) {
             if (sub == null) continue
             val r = LinearLayout(c)
             r.orientation = LinearLayout.HORIZONTAL
-            r.setPadding(0, dp(c, 4), 0, 0)
+            r.setPadding(0, dp(c, 5), 0, 0)
             r.addView(
-                text(c, sub.first, 11.5f, C.MU),
+                text(c, sub.first, 12f, C.MU),
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
-            val rv = text(c, "0", 11.5f, C.TX, true)
+            val rv = num(c, "0", 13f, C.TX)
             rv.tag = sub.second
             r.addView(rv)
             box.addView(r)
@@ -236,57 +286,27 @@ object Ui {
         return box
     }
 
-    /** Kleine Kachel: Beschriftung oben, Wert gross darunter, alles zentriert. */
     fun smallTile(c: Context, label: String, valueTag: String, color: Int = C.TX): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER
-        box.background = roundBg(c, C.CARD, 14, 1)
-        box.setPadding(dp(c, 5), dp(c, 8), dp(c, 5), dp(c, 9))
-        val l = text(c, label.uppercase(), 10.5f, C.MU, true)
-        l.gravity = Gravity.CENTER
-        box.addView(l)
-        val v = text(c, "0", 22f, color, true)
+        box.setPadding(0, dp(c, 10), 0, dp(c, 10))
+        val v = num(c, "0", 23f, color)
         v.tag = valueTag
-        v.gravity = Gravity.CENTER
         box.addView(v)
+        box.addView(label(c, label))
         return box
     }
 
-    /** Kompakte Kachel fuer drei nebeneinander, Wert ueber Beschriftung. */
-    fun tileSmall(c: Context, value: String, label: String, color: Int = C.TX): LinearLayout {
-        val box = LinearLayout(c)
-        box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER
-        box.background = roundBg(c, C.CARD2, 12)
-        box.setPadding(dp(c, 5), dp(c, 9), dp(c, 5), dp(c, 9))
-        val v = text(c, value, 15f, color, true)
-        v.gravity = Gravity.CENTER
-        v.maxLines = 1
-        val l = text(c, label, 10.5f, C.MU)
-        l.gravity = Gravity.CENTER
-        l.maxLines = 1
-        l.ellipsize = android.text.TextUtils.TruncateAt.END
-        box.addView(v)
-        box.addView(l)
-        return box
-    }
-
-    /** Schmale Kachel fuer Koordinaten und Signalstaerke. */
     fun miniTile(c: Context, label: String, content: View): LinearLayout {
         val box = LinearLayout(c)
         box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER
-        box.background = roundBg(c, C.CARD2, 12, 1)
-        box.setPadding(dp(c, 5), dp(c, 6), dp(c, 5), dp(c, 6))
-        val l = text(c, label.uppercase(), 10f, C.MU, true)
-        l.gravity = Gravity.CENTER
-        box.addView(l)
+        box.setPadding(0, dp(c, 8), 0, dp(c, 8))
         box.addView(content)
+        box.addView(label(c, label))
         return box
     }
 
-    /** Ordnet Kacheln in Zeilen zu je `columns` Spalten an. */
+    /** Werte in Spalten, jede Zeile unten von einer Haarlinie geschlossen. */
     fun grid(c: Context, cells: List<View>, columns: Int): LinearLayout {
         val col = LinearLayout(c)
         col.orientation = LinearLayout.VERTICAL
@@ -296,20 +316,17 @@ object Ui {
             row.orientation = LinearLayout.HORIZONTAL
             for (k in 0 until columns) {
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                if (k > 0) lp.marginStart = dp(c, 7)
+                if (k < columns - 1) lp.marginEnd = dp(c, 12)
                 row.addView(if (i + k < cells.size) cells[i + k] else View(c), lp)
             }
-            val rlp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            rlp.bottomMargin = dp(c, 7)
-            col.addView(row, rlp)
+            col.addView(row)
+            col.addView(rule(c))
             i += columns
         }
         return col
     }
 
-    /** Runder, einfarbiger Hintergrund. */
+    /** Runder Hintergrund, nur noch fuer den Aufnahmeknopf. */
     fun circle(c: Context, color: Int): android.graphics.drawable.GradientDrawable {
         val g = android.graphics.drawable.GradientDrawable()
         g.shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -317,12 +334,11 @@ object Ui {
         return g
     }
 
-    /** Runder Knopf, wie er unten rechts schwebt. */
     fun fab(c: Context, glyph: String, bg: Int): TextView {
-        val b = text(c, glyph, 24f, C.BG, true)
+        val b = text(c, glyph, 23f, C.BG, true)
         b.gravity = Gravity.CENTER
         b.background = circle(c, bg)
-        b.elevation = dp(c, 6).toFloat()
+        b.elevation = dp(c, 5).toFloat()
         b.isClickable = true
         return b
     }
@@ -340,7 +356,7 @@ class GpsBarsView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onMeasure(w: Int, h: Int) {
-        setMeasuredDimension(Ui.dp(context, 48), Ui.dp(context, 20))
+        setMeasuredDimension(Ui.dp(context, 48), Ui.dp(context, 22))
     }
 
     override fun onDraw(cv: Canvas) {
@@ -349,10 +365,7 @@ class GpsBarsView(c: Context) : View(c) {
         for (i in 0 until 4) {
             val hh = height * (0.3f + i * 0.22f)
             p.color = if (i < level) C.AC else C.LINE
-            cv.drawRoundRect(
-                RectF(i * gap, height - hh, i * gap + bw, height.toFloat()),
-                2f, 2f, p
-            )
+            cv.drawRect(i * gap, height - hh, i * gap + bw, height.toFloat(), p)
         }
     }
 }
@@ -560,7 +573,7 @@ class TrackView(c: Context) : View(c) {
     }
 
     override fun onDraw(cv: Canvas) {
-        val radius = Ui.dp(context, 10).toFloat()
+        val radius = Ui.dp(context, 2).toFloat()
         p.style = Paint.Style.FILL
         p.color = C.CARD
         cv.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, p)
@@ -721,7 +734,7 @@ class TrackView(c: Context) : View(c) {
         p.color = C.MU
         p.textSize = Ui.dp(context, 9).toFloat()
         p.textAlign = Paint.Align.RIGHT
-        val credit = if (!drewMap) "" else if (drewPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap"
+        val credit = if (!drewMap) "" else if (drewPistes) "© OpenStreetMap, OpenSnowMap" else "© OpenStreetMap"
         val note = if (interactive && userScale > 1.01f) "Doppeltippen = zurücksetzen" else credit
         if (note.isNotEmpty()) {
             cv.drawText(note, width - pad, (height - Ui.dp(context, 6)).toFloat(), p)
